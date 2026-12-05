@@ -7,11 +7,12 @@ import asyncio
 import logging
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Literal
 
 from flight_engine.calendar_tasks import build_search_tasks
 from flight_engine.config import load_baggage_rules, load_profile
-from flight_engine.fetchers import GoogleSsrFetcher
-from flight_engine.models import DailyRunReport, Notifier, SearchTask, TaskAudit
+from flight_engine.fetchers import GoogleSsrFetcher, KiwiQuoteFetcher, build_kiwi_date_tasks
+from flight_engine.models import DailyRunReport, Notifier, Quote, SearchTask, TaskAudit
 from flight_engine.notify import FileAndConsoleNotifier, TelegramNotifier
 from flight_engine.queue_runner import run_search_queue
 from flight_engine.sources import discover_all_routes
@@ -19,6 +20,7 @@ from flight_engine.storage import build_run_store
 from flight_engine.trips import build_trip_deals
 
 logger = logging.getLogger(__name__)
+FetcherMode = Literal["google", "kiwi", "both"]
 
 
 def _derive_dead_weekday_dates(
@@ -33,7 +35,7 @@ def _derive_dead_weekday_dates(
 
     for audit in audits:
         task = task_by_id.get(audit.task_id)
-        if task is None or task.direction == "round_trip":
+        if task is None or task.direction == "round_trip" or task.metro_code == "REGION":
             continue
         airports = task.destinations if task.direction == "outbound" else task.origins
         wd = task.departure_date.weekday()
@@ -64,6 +66,7 @@ async def run_engine(
     baggage_path: Path,
     *,
     dry_run: bool = False,
+    fetcher_mode: FetcherMode | None = None,
     max_weekends: int | None = None,
     max_tasks: int | None = None,
     send_telegram: bool = True,
@@ -76,8 +79,10 @@ async def run_engine(
 
     profile = load_profile(config_path)
     baggage_rules = load_baggage_rules(baggage_path)
+    active_mode: FetcherMode = fetcher_mode or profile.fetcher
     store = build_run_store(profile)
     today = date.today()
+    start_date = today + timedelta(days=1)
     is_capped = max_weekends is not None or max_tasks is not None
 
     # Phase 1: Route discovery
@@ -91,17 +96,38 @@ async def run_engine(
     # Phase 1.5: Task planning
     dead_dates = store.load_dead_weekday_dates(profile.origin, profile.negative_cache_days)
     dead_weekdays = {k: set(v.keys()) for k, v in dead_dates.items()}
-    # Start tomorrow so already-departed flights today don't trigger invalid-date errors.
-    tasks, windows = build_search_tasks(
+    google_tasks, windows = build_search_tasks(
         profile,
         list(discovery.hints),
-        start_date=today + timedelta(days=1),
+        start_date=start_date,
         dead_weekdays=dead_weekdays,
         max_weekends=max_weekends,
     )
+    kiwi_tasks = build_kiwi_date_tasks(profile, windows, start_date=start_date)
+
+    if active_mode == "google":
+        kiwi_tasks = []
+    elif active_mode == "kiwi":
+        google_tasks = []
+
     if max_tasks is not None:
-        tasks = tasks[:max_tasks]
-    logger.info("Phase 1.5 planned %d SearchTasks across %d windows", len(tasks), len(windows))
+        if active_mode == "kiwi":
+            kiwi_tasks = kiwi_tasks[:max_tasks]
+        elif active_mode == "google":
+            google_tasks = google_tasks[:max_tasks]
+        else:
+            # Split budget across both fetchers so Kiwi never starves Google in `both` mode.
+            kiwi_cap = max(1, max_tasks // 2) if max_tasks >= 2 else 1
+            kiwi_tasks = kiwi_tasks[:kiwi_cap]
+            google_tasks = google_tasks[: max(0, max_tasks - len(kiwi_tasks))]
+
+    logger.info(
+        "Phase 1.5 planned %d kiwi + %d google tasks across %d windows (fetcher=%s)",
+        len(kiwi_tasks),
+        len(google_tasks),
+        len(windows),
+        active_mode,
+    )
 
     if dry_run:
         return DailyRunReport(
@@ -116,12 +142,32 @@ async def run_engine(
             source_counts=discovery.source_counts,
         )
 
-    # Phase 2: Smart async queue + Google Flights SSR
-    fetcher = GoogleSsrFetcher()
-    try:
-        quotes, audits = await run_search_queue(tasks, fetcher, profile.rate_limit)
-    finally:
-        await fetcher.aclose()
+    # Phase 2: Smart async queue with selected fetcher(s)
+    quotes: list[Quote] = []
+    audits: list[TaskAudit] = []
+
+    if kiwi_tasks:
+        kiwi_fetcher = KiwiQuoteFetcher(profile)
+        kiwi_rl = profile.rate_limit.model_copy(
+            update={"min_interval_seconds": min(profile.rate_limit.min_interval_seconds, 0.5)}
+        )
+        try:
+            k_quotes, k_audits = await run_search_queue(kiwi_tasks, kiwi_fetcher, kiwi_rl)
+            quotes.extend(k_quotes)
+            audits.extend(k_audits)
+        finally:
+            await kiwi_fetcher.aclose()
+
+    if google_tasks:
+        google_fetcher = GoogleSsrFetcher()
+        try:
+            g_quotes, g_audits = await run_search_queue(
+                google_tasks, google_fetcher, profile.rate_limit
+            )
+            quotes.extend(g_quotes)
+            audits.extend(g_audits)
+        finally:
+            await google_fetcher.aclose()
 
     # Phase 3: Trip combination, storage, and notifications
     deals = build_trip_deals(profile, baggage_rules, windows, quotes)
@@ -138,7 +184,11 @@ async def run_engine(
     )
 
     if not is_capped:
-        updated_dead = _derive_dead_weekday_dates(tasks, audits, dead_dates, today)
+        updated_dead = (
+            _derive_dead_weekday_dates(google_tasks, audits, dead_dates, today)
+            if google_tasks
+            else dead_dates
+        )
         store.save_run(report, updated_dead)
     else:
         logger.info("Skipping history/cache persistence for capped test run")
@@ -163,6 +213,12 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("config/baggage_rules.toml"),
         help="Path to baggage rules TOML",
     )
+    run_cmd.add_argument(
+        "--fetcher",
+        choices=("google", "kiwi", "both"),
+        default=None,
+        help="Override Phase-2 pricing fetcher (google, kiwi, or both)",
+    )
     run_cmd.add_argument("--dry-run", action="store_true", help="Run Phase 1 + planning only")
     run_cmd.add_argument(
         "--max-weekends", type=_positive_int, default=None, help="Limit rolling weekends (>= 1)"
@@ -184,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
             args.config,
             args.baggage_rules,
             dry_run=args.dry_run,
+            fetcher_mode=args.fetcher,
             max_weekends=args.max_weekends,
             max_tasks=args.max_tasks,
             send_telegram=not args.no_telegram,

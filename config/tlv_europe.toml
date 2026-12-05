@@ -22,6 +22,9 @@ tolerance_minutes = 120
 price_weight = 0.55
 time_weight = 0.45
 
+# Phase-2 pricing fetcher: "google" (direct prices, residential IP), "kiwi" (fast, cloud-safe), or "both".
+fetcher = "google"
+
 # Option B (JSON history in repo) vs Option A (pure stateless): flip to false for Option A.
 save_history = true
 data_dir = "data"

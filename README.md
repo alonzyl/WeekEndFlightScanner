@@ -27,14 +27,14 @@ python3.12 -m venv .venv
 # Quick dry run (Phase 1 route discovery + task count only, ~2 seconds)
 .venv/bin/flight-engine run --config config/tlv_europe.toml --dry-run
 
-# Fast live smoke test (1 weekend, capped at 50 Google Flights queries, ~80 seconds)
-.venv/bin/flight-engine run --config config/tlv_europe.toml --max-weekends 1 --max-tasks 50 --no-telegram
+# Fast full-5-month cloud-safe scan via Kiwi GraphQL (~1-2 minutes for ALL of Europe!)
+.venv/bin/flight-engine run --config config/tlv_europe.toml --fetcher kiwi --no-telegram
 
-# 2-weekend full live scan (~23 minutes when awake)
-.venv/bin/flight-engine run --config config/tlv_europe.toml --max-weekends 2 --no-telegram
+# Fast live smoke test with Google Flights SSR (1 weekend, 50 queries, ~80 seconds)
+.venv/bin/flight-engine run --config config/tlv_europe.toml --fetcher google --max-weekends 1 --max-tasks 50 --no-telegram
 
-# Full 5-month uncapped run (updates Option B JSON history + dead-weekday cache)
-.venv/bin/flight-engine run --config config/tlv_europe.toml --no-telegram
+# Run BOTH Kiwi + Google Flights locally (combines coverage and keeps the cheaper direct fare)
+.venv/bin/flight-engine run --config config/tlv_europe.toml --fetcher both --max-weekends 2 --no-telegram
 ```
 
 > **macOS tip:** For long local scans, prefix with `caffeinate -i` so closing the lid does not pause the script:
@@ -54,7 +54,8 @@ Invoke via `.venv/bin/flight-engine run ...` or `.venv/bin/python -m flight_engi
 |---|---|---|
 | `--config PATH` | *(required)* | Path to your travel profile TOML (e.g. `config/tlv_europe.toml`). |
 | `--baggage-rules PATH` | `config/baggage_rules.toml` | Per-carrier personal-item and cabin-trolley fee rules. |
-| `--dry-run` | `false` | Run Phase 1 route discovery and Phase 1.5 task planning only (zero Google Flights queries). |
+| `--fetcher {google,kiwi,both}` | *(from profile)* | Choose Phase-2 pricing source: `google` (airline-direct prices, residential IP), `kiwi` (fast ~1–2 min for 5 months, works on GitHub Actions), or `both` (merges both and keeps the cheaper price per flight). |
+| `--dry-run` | `false` | Run Phase 1 route discovery and Phase 1.5 task planning only (zero Phase-2 queries). |
 | `--max-weekends N` | *(none)* | Limit scan to the first `N` rolling weekends (`N >= 1`). Skips writing `data/` cache/history. |
 | `--max-tasks N` | *(none)* | Cap total Phase-2 Google Flights queries to `N` (`N >= 1`). Skips writing `data/` cache/history. |
 | `--no-telegram` | `false` | Write local Markdown report only; do not send Telegram messages. |
@@ -92,9 +93,10 @@ All fields are strictly validated by Pydantic (`extra="forbid"`—misspelled key
 | `price_weight` / `time_weight` | `0.55` / `0.45` | Ranking balance between lower price and more usable hours at the destination. |
 | `top_deals_limit` | `25` | Maximum deals included in reports (`1..100`). |
 
-### Storage Mode (Option B vs Option A)
+### Storage Mode (Option B vs Option A) & Fetcher
 | Key | Example | Description |
 |---|---|---|
+| `fetcher` | `"google"` | Default Phase-2 fetcher (`"google"`, `"kiwi"`, or `"both"`). Can be overridden via `--fetcher`. |
 | `save_history` | `true` | `true` = **Option B** (atomic JSON files in `data/`); `false` = **Option A** (pure stateless no-op). |
 | `data_dir` | `"data"` | Directory for `routes_cache.json` and `history/YYYY-MM-DD.json`. |
 | `report_dir` | `"reports"` | Directory for daily `YYYY-MM-DD.md` reports. |
@@ -141,7 +143,7 @@ In your GitHub repo: **Settings → Secrets and variables → Actions → New re
 
 ### 3. Automatic & Manual Runs
 The workflow in `.github/workflows/daily_flights.yml`:
-- Runs automatically every day at **`05:00 UTC`** (`07:00 IST` / `08:00 IDT`).
+- Runs automatically every day at **`05:00 UTC`** (`07:00 IST` / `08:00 IDT`) using **`--fetcher kiwi`** (Google Flights blocks GitHub Actions' Azure datacenter IPs, whereas Kiwi runs the entire 5-month European scan from Azure in ~2 minutes and still attaches direct Google Flights booking links).
 - Can be triggered manually anytime under **Actions → Daily Flight Discovery → Run workflow** (enter a positive integer in `max_weekends` for a quick test, or leave blank for the full 5-month run).
 - Commits `data/` back to the repo on uncapped runs (Option B) and uploads `reports/*.md` as a 14-day workflow artifact.
 

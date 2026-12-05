@@ -6,10 +6,18 @@ from flight_engine.fetchers.google_ssr import (
     build_search_tfs,
     parse_google_ssr_html,
 )
+from flight_engine.fetchers.kiwi_graphql import (
+    KiwiQuoteFetcher,
+    build_kiwi_date_tasks,
+    build_kiwi_destination_ids,
+)
 
 __all__ = [
     "GoogleSsrFetcher",
+    "KiwiQuoteFetcher",
     "build_booking_url",
+    "build_kiwi_date_tasks",
+    "build_kiwi_destination_ids",
     "build_search_tfs",
     "parse_google_ssr_html",
 ]

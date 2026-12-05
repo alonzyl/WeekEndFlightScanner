@@ -111,6 +111,7 @@ class ProfileConfig(BaseModel):
     time_weight: float = Field(default=0.45, ge=0.0, le=1.0)
 
     save_history: bool = True
+    fetcher: Literal["google", "kiwi", "both"] = "google"
     data_dir: str = "data"
     report_dir: str = "reports"
     negative_cache_days: int = Field(default=7, ge=1, le=30)

@@ -35,7 +35,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MAX_WEEKENDS: ${{ inputs.max_weekends }}
         run: |
-          ARGS=("--config" "config/tlv_europe.toml")
+          ARGS=("--config" "config/tlv_europe.toml" "--fetcher" "kiwi")
           if [ -n "$MAX_WEEKENDS" ]; then
             if [[ ! "$MAX_WEEKENDS" =~ ^[1-9][0-9]*$ ]]; then
               echo "Invalid max_weekends: must be a positive integer" >&2

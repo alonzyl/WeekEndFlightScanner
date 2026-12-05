@@ -17,7 +17,7 @@ KIWI_GRAPHQL_URL = (
 )
 _KIWI_LIMIT = 1000
 
-_REGION_TO_KIWI_DEST: dict[str, str] = {
+REGION_TO_KIWI_ID: dict[str, str] = {
     "EU": "Continent:europe",
 }
 
@@ -76,9 +76,9 @@ class KiwiGraphqlSource:
     async def discover(self, origin: str, horizon_days: int) -> list[RouteHint]:
         origin_code = origin.strip().upper()
         dest_ids = [
-            _REGION_TO_KIWI_DEST[r.strip().upper()]
+            REGION_TO_KIWI_ID[r.strip().upper()]
             for r in self._regions
-            if r.strip().upper() in _REGION_TO_KIWI_DEST
+            if r.strip().upper() in REGION_TO_KIWI_ID
         ]
         if not dest_ids:
             return []
