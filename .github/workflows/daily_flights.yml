@@ -1,0 +1,65 @@
+name: Daily Flight Discovery
+
+on:
+  schedule:
+    # 05:00 UTC daily (07:00 IST / 08:00 IDT)
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      max_weekends:
+        description: "Optional weekend cap for quick manual tests (positive integer, leave blank for full 5 months)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install flight-engine
+        run: pip install -e .
+
+      - name: Run daily discovery
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MAX_WEEKENDS: ${{ inputs.max_weekends }}
+        run: |
+          ARGS=("--config" "config/tlv_europe.toml")
+          if [ -n "$MAX_WEEKENDS" ]; then
+            if [[ ! "$MAX_WEEKENDS" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Invalid max_weekends: must be a positive integer" >&2
+              exit 1
+            fi
+            ARGS+=("--max-weekends" "$MAX_WEEKENDS")
+          fi
+          flight-engine run "${ARGS[@]}"
+
+      - name: Commit Option B history & route cache (uncapped runs only)
+        if: ${{ inputs.max_weekends == '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f data/ || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: daily flight discovery snapshot $(date -u +%Y-%m-%d)"
+            git push
+          fi
+
+      - name: Upload Markdown report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-report
+          path: reports/*.md
+          retention-days: 14

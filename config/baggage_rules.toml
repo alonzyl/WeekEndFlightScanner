@@ -1,0 +1,84 @@
+# shortcut: static per-carrier baggage rules; upgrade to Playwright GetBookingResults if exact dynamic cabin-bag pricing is needed.
+# All TLV-Europe carriers include 1 under-seat personal item in base economy.
+# `cabin_trolley_fee_usd` is the one-way add-on estimate when profile.baggage = "cabin_bag".
+
+[default]
+personal_item_included = true
+cabin_trolley_fee_usd = 35.0
+note = "1 personal item included"
+
+[carriers.W6]
+cabin_trolley_fee_usd = 35.0
+note = "Wizz Air: 40x30x20cm underseat included; overhead trolley requires WIZZ Priority"
+
+[carriers.W4]
+cabin_trolley_fee_usd = 35.0
+note = "Wizz Air Malta: 40x30x20cm underseat included; overhead trolley requires WIZZ Priority"
+
+[carriers.W9]
+cabin_trolley_fee_usd = 35.0
+note = "Wizz Air UK: 40x30x20cm underseat included; overhead trolley requires WIZZ Priority"
+
+[carriers.FR]
+cabin_trolley_fee_usd = 30.0
+note = "Ryanair: 40x30x20cm underseat included; overhead trolley requires Priority"
+
+[carriers.U2]
+cabin_trolley_fee_usd = 35.0
+note = "easyJet: 45x36x20cm underseat included; overhead trolley paid extra"
+
+[carriers.LY]
+cabin_trolley_fee_usd = 0.0
+note = "El Al Lite: personal item + free 8kg gate-checked trolley included"
+
+[carriers.6H]
+cabin_trolley_fee_usd = 35.0
+note = "Israir Basic: 40x30x20cm underseat included; trolley paid extra"
+
+[carriers.IZ]
+cabin_trolley_fee_usd = 35.0
+note = "Arkia Basic: 40x30x20cm underseat included; trolley paid extra"
+
+[carriers.BZ]
+cabin_trolley_fee_usd = 30.0
+note = "Bluebird: 40x30x18cm (4kg) underseat included; trolley paid extra"
+
+[carriers.U8]
+cabin_trolley_fee_usd = 30.0
+note = "TUS Lite: 40x30x18cm (4kg) underseat included; trolley paid extra"
+
+[carriers.A3]
+cabin_trolley_fee_usd = 0.0
+note = "Aegean Light: 1 cabin bag OR 1 personal item included"
+
+[carriers.GQ]
+cabin_trolley_fee_usd = 0.0
+note = "SKY express JOY: 1 cabin bag + 1 personal item included"
+
+[carriers.LH]
+cabin_trolley_fee_usd = 0.0
+note = "Lufthansa Light: personal item + 8kg cabin trolley included"
+
+[carriers.LX]
+cabin_trolley_fee_usd = 0.0
+note = "SWISS Light: personal item + 8kg cabin trolley included"
+
+[carriers.OS]
+cabin_trolley_fee_usd = 0.0
+note = "Austrian Light: personal item + 8kg cabin trolley included"
+
+[carriers.AF]
+cabin_trolley_fee_usd = 0.0
+note = "Air France Light: personal item + cabin trolley included"
+
+[carriers.TO]
+cabin_trolley_fee_usd = 30.0
+note = "Transavia Basic: 40x30x20cm underseat included; cabin trolley paid extra"
+
+[carriers.LO]
+cabin_trolley_fee_usd = 0.0
+note = "LOT Saver: personal item + 8kg cabin trolley included"
+
+[carriers.BA]
+cabin_trolley_fee_usd = 0.0
+note = "British Airways Basic: personal item + cabin trolley included"

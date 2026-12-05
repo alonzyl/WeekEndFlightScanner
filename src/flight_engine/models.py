@@ -1,0 +1,155 @@
+"""Domain data models and replaceable 1-method Protocols."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Literal, Protocol
+
+Direction = Literal["outbound", "return", "round_trip"]
+AuditStatus = Literal["ok", "empty", "blocked", "error", "cached_empty"]
+
+
+@dataclass(frozen=True)
+class RouteHint:
+    """A nonstop destination discovered in Phase 1."""
+
+    airport: str
+    source: str
+    # 0=Mon..6=Sun; empty means weekday schedule is unknown.
+    operating_weekdays: frozenset[int] = field(default_factory=frozenset)
+    carriers: frozenset[str] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True)
+class SearchTask:
+    """One deduplicated flight query to execute in Phase 2."""
+
+    task_id: str
+    direction: Direction
+    origins: tuple[str, ...]
+    destinations: tuple[str, ...]
+    departure_date: date
+    return_date: date | None = None
+    earliest_dep_hour: int | None = None
+    latest_dep_hour: int | None = None
+    metro_code: str = ""
+    currency: str = "USD"
+    max_stops: int = 0
+    adults: int = 1
+    cabin: str = "economy"
+
+
+@dataclass(frozen=True)
+class FlightLeg:
+    """One verified physical nonstop flight segment."""
+
+    carrier: str
+    carrier_name: str
+    flight_number: str
+    origin: str
+    destination: str
+    departure_local: datetime
+    arrival_local: datetime
+    duration_minutes: int
+    aircraft: str = ""
+
+
+@dataclass(frozen=True)
+class Quote:
+    """A live priced one-way or round-trip flight offer."""
+
+    direction: Direction
+    price: float
+    currency: str
+    legs: tuple[FlightLeg, ...]
+    source: str
+    typical_min: float | None = None
+    typical_max: float | None = None
+    booking_url: str = ""
+
+
+@dataclass(frozen=True)
+class TaskAudit:
+    """Explicit outcome for every planned SearchTask (feeds Coverage Report)."""
+
+    task_id: str
+    direction: Direction
+    target: str
+    departure_date: str
+    status: AuditStatus
+    quotes_found: int = 0
+    elapsed_ms: float = 0.0
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class TripDeal:
+    """A verified, ranked round-trip candidate ready for the Deals Report."""
+
+    pattern_name: str
+    destination_city: str
+    destination_airports: tuple[str, ...]
+    outbound: FlightLeg
+    inbound: FlightLeg
+    total_price: float
+    currency: str
+    usable_hours: float
+    score: float
+    is_separate_tickets: bool
+    is_mixed_airlines: bool
+    is_different_airports: bool
+    tolerance_minutes_used: int
+    booking_links: tuple[tuple[str, str], ...]
+    baggage_note: str
+    fx_warning: str = ""
+    typical_savings_pct: float | None = None
+
+
+@dataclass(frozen=True)
+class DailyRunReport:
+    """Complete output of one daily engine run."""
+
+    run_date: date
+    profile_name: str
+    origin: str
+    currency: str
+    discovered_airports: tuple[str, ...]
+    iaa_physical_only_airports: tuple[str, ...]
+    deals: tuple[TripDeal, ...]
+    audits: tuple[TaskAudit, ...]
+    source_counts: dict[str, int]
+
+
+class RouteSource(Protocol):
+    """Phase 1 pluggable route discovery source."""
+
+    name: str
+
+    async def discover(self, origin: str, horizon_days: int) -> list[RouteHint]: ...
+
+
+class QuoteFetcher(Protocol):
+    """Phase 2 pluggable flight-quote fetcher."""
+
+    name: str
+
+    async def fetch(self, task: SearchTask) -> tuple[list[Quote], TaskAudit]: ...
+
+
+class RunStore(Protocol):
+    """Option B (JSON) vs Option A (No-Op) persistence boundary."""
+
+    def load_dead_weekday_dates(
+        self, origin: str, max_age_days: int
+    ) -> dict[str, dict[int, date]]: ...
+
+    def save_run(
+        self, report: DailyRunReport, dead_weekday_dates: dict[str, dict[int, date]]
+    ) -> None: ...
+
+
+class Notifier(Protocol):
+    """Pluggable report delivery boundary (Telegram, console/file, etc.)."""
+
+    async def send(self, report: DailyRunReport) -> None: ...

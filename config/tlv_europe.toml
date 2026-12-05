@@ -1,0 +1,87 @@
+# Flight Discovery Engine profile — all travel preferences live here, never in code.
+name = "tlv-europe-weekends"
+origin = "TLV"
+regions = ["EU"]
+include_countries = ["CY", "GE", "AZ", "AM"]
+exclude_countries = ["IL"]
+
+horizon_months = 5
+adults = 1
+cabin = "economy"
+max_stops = 0
+currency = "USD"
+preferred_budget = 300.0
+max_budget = 350.0
+baggage = "personal_item" # "personal_item" | "cabin_bag"
+
+allow_mixed_airlines = true
+allow_same_city_airports = true
+tolerance_minutes = 120
+
+# Ranking weights (price vs usable hours at destination)
+price_weight = 0.55
+time_weight = 0.45
+
+# Option B (JSON history in repo) vs Option A (pure stateless): flip to false for Option A.
+save_history = true
+data_dir = "data"
+report_dir = "reports"
+negative_cache_days = 7
+top_deals_limit = 25
+
+# Legacy full-service hubs where standalone one-ways can be pricier than packaged round-trips.
+legacy_rt_hubs = [
+  "FRA", "MUC", "ZRH", "VIE", "CDG", "AMS", "LHR",
+  "MAD", "FCO", "WAW", "OTP", "PRG", "ATH", "BRU", "LIS",
+]
+
+[rate_limit]
+concurrency = 3
+min_interval_seconds = 1.4
+jitter_seconds = 0.5
+cooldown_seconds = 180.0
+max_retries = 2
+
+[metro_groups]
+LON = ["LHR", "LGW", "LTN", "STN"]
+PAR = ["CDG", "ORY", "BVA"]
+MIL = ["MXP", "BGY", "LIN"]
+ROM = ["FCO", "CIA"]
+BUH = ["OTP", "BBU"]
+VIE = ["VIE", "BTS"]
+
+[[patterns]]
+name = "thu-eve-to-sat-night"
+outbound_day = "thu"
+outbound_after = "20:00"
+outbound_before = "23:59"
+return_day = "sat"
+return_depart_after = "18:00"
+return_arrive_before_next_day = "04:00"
+
+[[patterns]]
+name = "wed-eve-to-sat-night"
+outbound_day = "wed"
+outbound_after = "20:00"
+outbound_before = "23:59"
+return_day = "sat"
+return_depart_after = "18:00"
+return_arrive_before_next_day = "04:00"
+
+[[patterns]]
+name = "thu-eve-to-sun-night"
+outbound_day = "thu"
+outbound_after = "20:00"
+outbound_before = "23:59"
+return_day = "sun"
+return_depart_after = "18:00"
+return_arrive_before_next_day = "04:00"
+
+[[patterns]]
+name = "fri-morn-to-sat-night"
+outbound_day = "fri"
+outbound_after = "04:30"
+outbound_before = "10:00"
+return_day = "sat"
+return_depart_after = "18:00"
+return_arrive_before_next_day = "04:00"
