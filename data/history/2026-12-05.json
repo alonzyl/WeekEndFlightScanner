@@ -1,0 +1,2620 @@
+{
+  "run_date": "2026-12-05",
+  "profile_name": "tlv-europe-weekends",
+  "origin": "TLV",
+  "currency": "USD",
+  "discovered_airports": [
+    "AMS",
+    "ATH",
+    "BCN",
+    "BEG",
+    "BER",
+    "BRI",
+    "BRU",
+    "BTS",
+    "BUD",
+    "BUS",
+    "CDG",
+    "CLJ",
+    "CTA",
+    "DEB",
+    "DUS",
+    "EVN",
+    "FCO",
+    "FRA",
+    "GNB",
+    "GVA",
+    "GYD",
+    "HER",
+    "IAS",
+    "KRK",
+    "LCA",
+    "LGW",
+    "LHR",
+    "LIS",
+    "LTN",
+    "LYS",
+    "MAD",
+    "MRS",
+    "MSQ",
+    "MUC",
+    "MXP",
+    "NAP",
+    "OPO",
+    "ORY",
+    "OTP",
+    "PFO",
+    "PMO",
+    "PRG",
+    "RHO",
+    "RIX",
+    "RMO",
+    "SKG",
+    "SOF",
+    "STN",
+    "SZG",
+    "TBS",
+    "TIA",
+    "VAR",
+    "VCE",
+    "VIE",
+    "VNO",
+    "VRN",
+    "WAW",
+    "ZRH"
+  ],
+  "iaa_physical_only_airports": [
+    "AMS",
+    "BCN",
+    "BEG",
+    "BER",
+    "BRI",
+    "BRU",
+    "BUS",
+    "CDG",
+    "DUS",
+    "EVN",
+    "FRA",
+    "GNB",
+    "GVA",
+    "GYD",
+    "LHR",
+    "LIS",
+    "LYS",
+    "MAD",
+    "MRS",
+    "MSQ",
+    "MUC",
+    "OPO",
+    "ORY",
+    "PRG",
+    "RIX",
+    "STN",
+    "SZG",
+    "TBS",
+    "TIA",
+    "VIE",
+    "VRN",
+    "ZRH"
+  ],
+  "deals": [
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-03-24T20:00:00",
+        "arrival_local": "2027-03-24T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "IZ",
+        "carrier_name": "Arkia",
+        "flight_number": "166",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-03-27T22:40:00",
+        "arrival_local": "2027-03-28T00:40:00",
+        "duration_minutes": 60,
+        "aircraft": ""
+      },
+      "total_price": 136.0,
+      "currency": "USD",
+      "usable_hours": 73.6,
+      "score": 0.8045,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTI0IiAKA1RMVhIKMjAyNy0wMy0yNBoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTI3Ih8KA0xDQRIKMjAyNy0wMy0yNxoDVExWKgJJWjIDMTY2agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-01-07T22:45:00",
+        "arrival_local": "2027-01-08T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-01-10T17:55:00",
+        "arrival_local": "2027-01-10T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 106.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.8004,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTA3IiAKA1RMVhIKMjAyNy0wMS0wNxoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTEwIiAKA0NUQRIKMjAyNy0wMS0xMBoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-01-14T22:45:00",
+        "arrival_local": "2027-01-15T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-01-17T17:55:00",
+        "arrival_local": "2027-01-17T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 106.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.8004,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTE0IiAKA1RMVhIKMjAyNy0wMS0xNBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTE3IiAKA0NUQRIKMjAyNy0wMS0xNxoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-01-28T22:45:00",
+        "arrival_local": "2027-01-29T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-01-31T17:55:00",
+        "arrival_local": "2027-01-31T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 106.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.8004,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTI4IiAKA1RMVhIKMjAyNy0wMS0yOBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTMxIiAKA0NUQRIKMjAyNy0wMS0zMRoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-03-10T20:00:00",
+        "arrival_local": "2027-03-10T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "IZ",
+        "carrier_name": "Arkia",
+        "flight_number": "166",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-03-13T22:40:00",
+        "arrival_local": "2027-03-13T23:40:00",
+        "duration_minutes": 60,
+        "aircraft": ""
+      },
+      "total_price": 145.0,
+      "currency": "USD",
+      "usable_hours": 73.6,
+      "score": 0.7903,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTEwIiAKA1RMVhIKMjAyNy0wMy0xMBoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTEzIh8KA0xDQRIKMjAyNy0wMy0xMxoDVExWKgJJWjIDMTY2agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-03-17T20:00:00",
+        "arrival_local": "2027-03-17T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "IZ",
+        "carrier_name": "Arkia",
+        "flight_number": "166",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-03-20T22:40:00",
+        "arrival_local": "2027-03-20T23:40:00",
+        "duration_minutes": 60,
+        "aircraft": ""
+      },
+      "total_price": 145.0,
+      "currency": "USD",
+      "usable_hours": 73.6,
+      "score": 0.7903,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTE3IiAKA1RMVhIKMjAyNy0wMy0xNxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTIwIh8KA0xDQRIKMjAyNy0wMy0yMBoDVExWKgJJWjIDMTY2agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-03-03T20:00:00",
+        "arrival_local": "2027-03-03T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "IZ",
+        "carrier_name": "Arkia",
+        "flight_number": "166",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-03-06T22:40:00",
+        "arrival_local": "2027-03-06T23:40:00",
+        "duration_minutes": 60,
+        "aircraft": ""
+      },
+      "total_price": 146.0,
+      "currency": "USD",
+      "usable_hours": 73.6,
+      "score": 0.7888,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTAzIiAKA1RMVhIKMjAyNy0wMy0wMxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0xDQRIKMjAyNy0wMy0wNhoDVExWKgJJWjIDMTY2agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-01-21T22:45:00",
+        "arrival_local": "2027-01-22T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-01-24T17:55:00",
+        "arrival_local": "2027-01-24T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 118.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7815,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTIxIiAKA1RMVhIKMjAyNy0wMS0yMRoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTI0IiAKA0NUQRIKMjAyNy0wMS0yNBoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-02-18T22:45:00",
+        "arrival_local": "2027-02-19T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-02-21T17:55:00",
+        "arrival_local": "2027-02-21T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 118.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7815,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTE4IiAKA1RMVhIKMjAyNy0wMi0xOBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTIxIiAKA0NUQRIKMjAyNy0wMi0yMRoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2026-12-23T20:00:00",
+        "arrival_local": "2026-12-23T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "IZ",
+        "carrier_name": "Arkia",
+        "flight_number": "166",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2026-12-26T22:40:00",
+        "arrival_local": "2026-12-26T23:40:00",
+        "duration_minutes": 60,
+        "aircraft": ""
+      },
+      "total_price": 153.0,
+      "currency": "USD",
+      "usable_hours": 73.6,
+      "score": 0.7778,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI2LTEyLTIzIiAKA1RMVhIKMjAyNi0xMi0yMxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI2LTEyLTI2Ih8KA0xDQRIKMjAyNi0xMi0yNhoDVExWKgJJWjIDMTY2agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-02-10T20:00:00",
+        "arrival_local": "2027-02-10T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "6H",
+        "carrier_name": "Israir",
+        "flight_number": "588",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-02-13T22:35:00",
+        "arrival_local": "2027-02-13T23:40:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "total_price": 154.0,
+      "currency": "USD",
+      "usable_hours": 73.5,
+      "score": 0.7756,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTEwIiAKA1RMVhIKMjAyNy0wMi0xMBoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAyLTEzIh8KA0xDQRIKMjAyNy0wMi0xMxoDVExWKgI2SDIDNTg4agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-02-11T22:45:00",
+        "arrival_local": "2027-02-12T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-02-14T17:55:00",
+        "arrival_local": "2027-02-14T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 125.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7705,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTExIiAKA1RMVhIKMjAyNy0wMi0xMRoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTE0IiAKA0NUQRIKMjAyNy0wMi0xNBoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Athens",
+      "destination_airports": [
+        "ATH"
+      ],
+      "outbound": {
+        "carrier": "GQ",
+        "carrier_name": "SKY express",
+        "flight_number": "721",
+        "origin": "TLV",
+        "destination": "ATH",
+        "departure_local": "2027-03-03T23:30:00",
+        "arrival_local": "2027-03-04T01:45:00",
+        "duration_minutes": 135,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "GQ",
+        "carrier_name": "SKY express",
+        "flight_number": "720",
+        "origin": "ATH",
+        "destination": "TLV",
+        "departure_local": "2027-03-07T03:30:00",
+        "arrival_local": "2027-03-07T05:30:00",
+        "duration_minutes": 120,
+        "aircraft": ""
+      },
+      "total_price": 144.0,
+      "currency": "USD",
+      "usable_hours": 73.8,
+      "score": 0.7705,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 90,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTAzIh8KA1RMVhIKMjAyNy0wMy0wMxoDQVRIKgJHUTIDNzIxagcIARIDVExWcgcIARIDQVRIQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0FUSBIKMjAyNy0wMy0wNxoDVExWKgJHUTIDNzIwagcIARIDQVRIcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-02-17T20:00:00",
+        "arrival_local": "2027-02-17T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "6H",
+        "carrier_name": "Israir",
+        "flight_number": "588",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-02-20T22:35:00",
+        "arrival_local": "2027-02-20T23:40:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "total_price": 159.0,
+      "currency": "USD",
+      "usable_hours": 73.5,
+      "score": 0.7678,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTE3IiAKA1RMVhIKMjAyNy0wMi0xNxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAyLTIwIh8KA0xDQRIKMjAyNy0wMi0yMBoDVExWKgI2SDIDNTg4agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-01-27T20:00:00",
+        "arrival_local": "2027-01-27T21:05:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "6H",
+        "carrier_name": "Israir",
+        "flight_number": "588",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-01-30T22:35:00",
+        "arrival_local": "2027-01-30T23:40:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "total_price": 160.0,
+      "currency": "USD",
+      "usable_hours": 73.5,
+      "score": 0.7662,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTI3IiAKA1RMVhIKMjAyNy0wMS0yNxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAxLTMwIh8KA0xDQRIKMjAyNy0wMS0zMBoDVExWKgI2SDIDNTg4agcIARIDTENBcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Palermo",
+      "destination_airports": [
+        "PMO"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6640",
+        "origin": "TLV",
+        "destination": "PMO",
+        "departure_local": "2027-01-13T21:35:00",
+        "arrival_local": "2027-01-14T00:10:00",
+        "duration_minutes": 215,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6639",
+        "origin": "PMO",
+        "destination": "TLV",
+        "departure_local": "2027-01-16T16:25:00",
+        "arrival_local": "2027-01-16T20:40:00",
+        "duration_minutes": 195,
+        "aircraft": ""
+      },
+      "total_price": 113.0,
+      "currency": "USD",
+      "usable_hours": 64.2,
+      "score": 0.7635,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 95,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTEzIiAKA1RMVhIKMjAyNy0wMS0xMxoDUE1PKgJXNDIENjY0MGoHCAESA1RMVnIHCAESA1BNT0ABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTE2IiAKA1BNTxIKMjAyNy0wMS0xNhoDVExWKgJXNDIENjYzOWoHCAESA1BNT3IHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Athens",
+      "destination_airports": [
+        "ATH"
+      ],
+      "outbound": {
+        "carrier": "GQ",
+        "carrier_name": "SKY express",
+        "flight_number": "721",
+        "origin": "TLV",
+        "destination": "ATH",
+        "departure_local": "2027-03-10T23:30:00",
+        "arrival_local": "2027-03-11T01:45:00",
+        "duration_minutes": 135,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "GQ",
+        "carrier_name": "SKY express",
+        "flight_number": "720",
+        "origin": "ATH",
+        "destination": "TLV",
+        "departure_local": "2027-03-14T03:30:00",
+        "arrival_local": "2027-03-14T05:30:00",
+        "duration_minutes": 120,
+        "aircraft": ""
+      },
+      "total_price": 149.0,
+      "currency": "USD",
+      "usable_hours": 73.8,
+      "score": 0.7627,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 90,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTEwIh8KA1RMVhIKMjAyNy0wMy0xMBoDQVRIKgJHUTIDNzIxagcIARIDVExWcgcIARIDQVRIQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTE0Ih8KA0FUSBIKMjAyNy0wMy0xNBoDVExWKgJHUTIDNzIwagcIARIDQVRIcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2026-12-24T22:45:00",
+        "arrival_local": "2026-12-25T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2026-12-27T17:55:00",
+        "arrival_local": "2026-12-27T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 130.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7626,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI2LTEyLTI0IiAKA1RMVhIKMjAyNi0xMi0yNBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI2LTEyLTI3IiAKA0NUQRIKMjAyNi0xMi0yNxoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-03-04T22:45:00",
+        "arrival_local": "2027-03-05T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-03-07T17:55:00",
+        "arrival_local": "2027-03-07T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 130.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7626,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTA0IiAKA1RMVhIKMjAyNy0wMy0wNBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAzLTA3IiAKA0NUQRIKMjAyNy0wMy0wNxoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "wed-eve-to-sat-night",
+      "destination_city": "Palermo",
+      "destination_airports": [
+        "PMO"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6640",
+        "origin": "TLV",
+        "destination": "PMO",
+        "departure_local": "2027-02-03T21:35:00",
+        "arrival_local": "2027-02-04T00:10:00",
+        "duration_minutes": 215,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6639",
+        "origin": "PMO",
+        "destination": "TLV",
+        "departure_local": "2027-02-06T16:25:00",
+        "arrival_local": "2027-02-06T20:40:00",
+        "duration_minutes": 195,
+        "aircraft": ""
+      },
+      "total_price": 118.0,
+      "currency": "USD",
+      "usable_hours": 64.2,
+      "score": 0.7556,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 95,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTAzIiAKA1RMVhIKMjAyNy0wMi0wMxoDUE1PKgJXNDIENjY0MGoHCAESA1RMVnIHCAESA1BNT0ABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTA2IiAKA1BNTxIKMjAyNy0wMi0wNhoDVExWKgJXNDIENjYzOWoHCAESA1BNT3IHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Catania",
+      "destination_airports": [
+        "CTA"
+      ],
+      "outbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6528",
+        "origin": "TLV",
+        "destination": "CTA",
+        "departure_local": "2027-02-04T22:45:00",
+        "arrival_local": "2027-02-05T01:05:00",
+        "duration_minutes": 200,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "W4",
+        "carrier_name": "Wizz Air Malta",
+        "flight_number": "6527",
+        "origin": "CTA",
+        "destination": "TLV",
+        "departure_local": "2027-02-07T17:55:00",
+        "arrival_local": "2027-02-07T21:50:00",
+        "duration_minutes": 175,
+        "aircraft": ""
+      },
+      "total_price": 136.0,
+      "currency": "USD",
+      "usable_hours": 64.8,
+      "score": 0.7532,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTA0IiAKA1RMVhIKMjAyNy0wMi0wNBoDQ1RBKgJXNDIENjUyOGoHCAESA1RMVnIHCAESA0NUQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAyLTA3IiAKA0NUQRIKMjAyNy0wMi0wNxoDVExWKgJXNDIENjUyN2oHCAESA0NUQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Larnaca",
+      "destination_airports": [
+        "LCA"
+      ],
+      "outbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5133",
+        "origin": "TLV",
+        "destination": "LCA",
+        "departure_local": "2027-01-07T21:30:00",
+        "arrival_local": "2027-01-07T22:35:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "LY",
+        "carrier_name": "El Al Israel Airlines",
+        "flight_number": "5134",
+        "origin": "LCA",
+        "destination": "TLV",
+        "departure_local": "2027-01-10T22:10:00",
+        "arrival_local": "2027-01-10T23:15:00",
+        "duration_minutes": 65,
+        "aircraft": ""
+      },
+      "total_price": 163.0,
+      "currency": "USD",
+      "usable_hours": 71.6,
+      "score": 0.7507,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 0,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTA3IiAKA1RMVhIKMjAyNy0wMS0wNxoDTENBKgJMWTIENTEzM2oHCAESA1RMVnIHCAESA0xDQUABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAhpAEgoyMDI3LTAxLTEwIiAKA0xDQRIKMjAyNy0wMS0xMBoDVExWKgJMWTIENTEzNGoHCAESA0xDQXIHCAESA1RMVkABSAFwAYIBCwj___________8BmAEC&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Athens",
+      "destination_airports": [
+        "ATH"
+      ],
+      "outbound": {
+        "carrier": "A3",
+        "carrier_name": "Aegean",
+        "flight_number": "927",
+        "origin": "TLV",
+        "destination": "ATH",
+        "departure_local": "2027-03-25T19:10:00",
+        "arrival_local": "2027-03-25T21:20:00",
+        "duration_minutes": 130,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "6H",
+        "carrier_name": "Israir",
+        "flight_number": "564",
+        "origin": "ATH",
+        "destination": "TLV",
+        "departure_local": "2027-03-29T00:40:00",
+        "arrival_local": "2027-03-29T02:40:00",
+        "duration_minutes": 120,
+        "aircraft": ""
+      },
+      "total_price": 165.0,
+      "currency": "USD",
+      "usable_hours": 74.3,
+      "score": 0.7504,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": true,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 50,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTI1Ih8KA1RMVhIKMjAyNy0wMy0yNRoDQVRIKgJBMzIDOTI3agcIARIDVExWcgcIARIDQVRIQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTI5Ih8KA0FUSBIKMjAyNy0wMy0yORoDVExWKgI2SDIDNTY0agcIARIDQVRIcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Athens",
+      "destination_airports": [
+        "ATH"
+      ],
+      "outbound": {
+        "carrier": "A3",
+        "carrier_name": "Aegean",
+        "flight_number": "927",
+        "origin": "TLV",
+        "destination": "ATH",
+        "departure_local": "2027-04-01T19:55:00",
+        "arrival_local": "2027-04-01T22:05:00",
+        "duration_minutes": 130,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "A3",
+        "carrier_name": "Aegean",
+        "flight_number": "928",
+        "origin": "ATH",
+        "destination": "TLV",
+        "departure_local": "2027-04-05T00:40:00",
+        "arrival_local": "2027-04-05T02:45:00",
+        "duration_minutes": 125,
+        "aircraft": ""
+      },
+      "total_price": 174.0,
+      "currency": "USD",
+      "usable_hours": 74.6,
+      "score": 0.7492,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 5,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTA0LTAxIh8KA1RMVhIKMjAyNy0wNC0wMRoDQVRIKgJBMzIDOTI3agcIARIDVExWcgcIARIDQVRIQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTA0LTA1Ih8KA0FUSBIKMjAyNy0wNC0wNRoDVExWKgJBMzIDOTI4agcIARIDQVRIcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    },
+    {
+      "pattern_name": "thu-eve-to-sun-night",
+      "destination_city": "Athens",
+      "destination_airports": [
+        "ATH"
+      ],
+      "outbound": {
+        "carrier": "A3",
+        "carrier_name": "Aegean",
+        "flight_number": "927",
+        "origin": "TLV",
+        "destination": "ATH",
+        "departure_local": "2027-03-25T19:10:00",
+        "arrival_local": "2027-03-25T21:20:00",
+        "duration_minutes": 130,
+        "aircraft": ""
+      },
+      "inbound": {
+        "carrier": "A3",
+        "carrier_name": "Aegean",
+        "flight_number": "928",
+        "origin": "ATH",
+        "destination": "TLV",
+        "departure_local": "2027-03-29T00:40:00",
+        "arrival_local": "2027-03-29T02:45:00",
+        "duration_minutes": 125,
+        "aircraft": ""
+      },
+      "total_price": 168.0,
+      "currency": "USD",
+      "usable_hours": 74.3,
+      "score": 0.7457,
+      "is_separate_tickets": true,
+      "is_mixed_airlines": false,
+      "is_different_airports": false,
+      "tolerance_minutes_used": 50,
+      "booking_links": [
+        [
+          "Outbound",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTI1Ih8KA1RMVhIKMjAyNy0wMy0yNRoDQVRIKgJBMzIDOTI3agcIARIDVExWcgcIARIDQVRIQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ],
+        [
+          "Return",
+          "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTI5Ih8KA0FUSBIKMjAyNy0wMy0yORoDVExWKgJBMzIDOTI4agcIARIDQVRIcgcIARIDVExWQAFIAXABggELCP___________wGYAQI&hl=en&gl=IL&curr=USD"
+        ]
+      ],
+      "baggage_note": "Personal item included",
+      "fx_warning": "Separate tickets: pay in airline's native currency to avoid DCC.",
+      "typical_savings_pct": null
+    }
+  ],
+  "audits": [
+    {
+      "task_id": "kiwi:out:2026-12-09",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-09",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 392.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-10",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-10",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 284.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-11",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-11",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 308.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-12",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-12",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 309.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-13",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-13",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 371.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-14",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-14",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 284.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-16",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-16",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 846.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-17",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-17",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 492.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-18",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-18",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 521.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-19",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-19",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 498.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-20",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-20",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1653.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-21",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-21",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 501.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-23",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-23",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 474.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-24",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-24",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 513.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-25",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-25",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 477.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-26",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-26",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 643.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-27",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-27",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 1245.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2026-12-28",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2026-12-28",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 646.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-30",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-30",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 639.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2026-12-31",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2026-12-31",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 844.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-01",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-01",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 1149.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-02",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-02",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 746.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-03",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-03",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 506.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-04",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-04",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 743.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-06",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-06",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 504.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-07",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-07",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 493.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-08",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-08",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 746.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-09",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-09",
+      "status": "ok",
+      "quotes_found": 47,
+      "elapsed_ms": 515.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-10",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-10",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 479.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-11",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-11",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 731.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-13",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-13",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 515.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-14",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-14",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 519.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-15",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-15",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1046.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-16",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-16",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 541.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-17",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-17",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 469.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-18",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-18",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 478.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-20",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-20",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 515.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-21",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-21",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 515.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-22",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-22",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 494.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-23",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-23",
+      "status": "ok",
+      "quotes_found": 45,
+      "elapsed_ms": 493.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-24",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-24",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 480.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-25",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-25",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 479.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-27",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-27",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 514.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-28",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-28",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 517.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-01-29",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-01-29",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 638.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-30",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-30",
+      "status": "ok",
+      "quotes_found": 47,
+      "elapsed_ms": 740.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-01-31",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-01-31",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 495.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-01",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-01",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 474.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-03",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-03",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1239.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-04",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-04",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 735.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-05",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-05",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 512.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-06",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-06",
+      "status": "ok",
+      "quotes_found": 47,
+      "elapsed_ms": 515.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-07",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-07",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 744.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-08",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-08",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 642.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-10",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-10",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 498.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-11",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-11",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 504.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-12",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-12",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 503.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-13",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-13",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 641.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-14",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-14",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 513.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-15",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-15",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 516.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-17",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-17",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1649.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-18",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-18",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1255.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-19",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-19",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 752.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-20",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-20",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 545.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-21",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-21",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1647.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-22",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-22",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 538.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-24",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-24",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 475.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-25",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-25",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 513.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-02-26",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-02-26",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 520.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-27",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-27",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 475.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-02-28",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-02-28",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 499.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-01",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-01",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 739.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-03",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-03",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 538.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-04",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-04",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 492.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-05",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-05",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 742.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-06",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-06",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 498.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-07",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-07",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 535.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-08",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-08",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 492.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-10",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-10",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 522.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-11",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-11",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 478.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-12",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-12",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 495.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-13",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-13",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 374.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-14",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-14",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 745.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-15",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-15",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 538.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-17",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-17",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1445.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-18",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-18",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 498.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-19",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-19",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 649.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-20",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-20",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 639.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-21",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-21",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 642.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-22",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-22",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 516.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-24",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-24",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 643.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-25",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-25",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 635.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-26",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-26",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 477.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-27",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-27",
+      "status": "ok",
+      "quotes_found": 48,
+      "elapsed_ms": 497.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-28",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-28",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 496.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-03-29",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-03-29",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 840.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-03-31",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-03-31",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 735.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-01",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-01",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 642.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-02",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-02",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 519.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-03",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-03",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 479.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-04",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-04",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 935.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-05",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-05",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 745.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-07",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-07",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 476.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-08",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-08",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 742.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-09",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-09",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 639.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-10",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-10",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 644.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-11",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-11",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 735.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-12",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-12",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 494.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-14",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-14",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 494.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-15",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-15",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 498.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-16",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-16",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 520.0,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-17",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-17",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1246.8,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-18",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-18",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 511.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-19",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-19",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 477.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-21",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-21",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 542.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-22",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-22",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 1248.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-23",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-23",
+      "status": "ok",
+      "quotes_found": 49,
+      "elapsed_ms": 636.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-24",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-24",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 512.2,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-25",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-25",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 742.4,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-04-26",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-04-26",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 518.7,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-28",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-28",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 497.9,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-29",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-29",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 645.3,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:out:2027-04-30",
+      "direction": "outbound",
+      "target": "REGION",
+      "departure_date": "2027-04-30",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 566.1,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-05-01",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-05-01",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 499.6,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-05-02",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-05-02",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 495.5,
+      "detail": ""
+    },
+    {
+      "task_id": "kiwi:ret:2027-05-03",
+      "direction": "return",
+      "target": "REGION",
+      "departure_date": "2027-05-03",
+      "status": "ok",
+      "quotes_found": 50,
+      "elapsed_ms": 743.3,
+      "detail": ""
+    }
+  ],
+  "source_counts": {
+    "kiwi_graphql": 11,
+    "iaa_gov": 53,
+    "wizz_map": 24,
+    "ryanair_farfnd": 0
+  }
+}
