@@ -76,6 +76,7 @@ def render_markdown_report(report: DailyRunReport) -> str:
             + ", ".join(f"`{k}`={v}" for k, v in sorted(report.source_counts.items())),
             f"- **Planned tasks:** {len(report.audits)} "
             f"(ok={counts['ok']}, empty={counts['empty']}, "
+            f"truncated={counts['truncated']}, "
             f"blocked={counts['blocked']}, error={counts['error']})",
         ]
     )
@@ -85,7 +86,7 @@ def render_markdown_report(report: DailyRunReport) -> str:
             + ", ".join(report.iaa_physical_only_airports)
         )
 
-    failures = [a for a in report.audits if a.status in ("blocked", "error")]
+    failures = [a for a in report.audits if a.status in ("truncated", "blocked", "error")]
     if failures:
         lines.extend(["", f"### Unverified / Failed Searches ({len(failures)})", ""])
         for a in failures[:50]:
@@ -159,6 +160,7 @@ def render_telegram_messages(
     coverage = (
         f"<b>Coverage:</b> tasks={len(report.audits)} "
         f"(ok={counts['ok']}, empty={counts['empty']}, "
+        f"truncated={counts['truncated']}, "
         f"blocked={counts['blocked']}, error={counts['error']})"
     )
     if report.iaa_physical_only_airports:

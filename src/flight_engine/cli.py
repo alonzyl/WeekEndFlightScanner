@@ -11,7 +11,12 @@ from typing import Literal
 
 from flight_engine.calendar_tasks import build_search_tasks
 from flight_engine.config import load_baggage_rules, load_profile
-from flight_engine.fetchers import GoogleSsrFetcher, KiwiQuoteFetcher, build_kiwi_date_tasks
+from flight_engine.fetchers import (
+    GoogleSsrFetcher,
+    KiwiQuoteFetcher,
+    build_kiwi_batch_tasks,
+    split_kiwi_task,
+)
 from flight_engine.models import DailyRunReport, Notifier, Quote, SearchTask, TaskAudit
 from flight_engine.notify import FileAndConsoleNotifier, TelegramNotifier
 from flight_engine.queue_runner import run_search_queue
@@ -28,19 +33,58 @@ def _derive_dead_weekday_dates(
     audits: list[TaskAudit],
     existing: dict[str, dict[int, date]],
     run_date: date,
+    *,
+    quotes: list[Quote] | None = None,
 ) -> dict[str, dict[int, date]]:
-    """Update per-(airport, weekday) dead dates only when ALL tasks for that weekday were empty."""
+    """Update per-(airport, weekday) dead dates only when all verified tasks were empty."""
     task_by_id = {t.task_id: t for t in tasks}
+    quoted_keys: set[tuple[str, str, date]] | None = None
+    if quotes is not None:
+        quoted_keys = set()
+        for q in quotes:
+            if not q.legs or q.direction == "round_trip":
+                continue
+            remote = q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
+            quoted_keys.add(
+                (q.direction, remote.strip().upper(), q.legs[0].departure_local.date())
+            )
+
     statuses_by_key: dict[tuple[str, int], set[str]] = {}
 
     for audit in audits:
-        task = task_by_id.get(audit.task_id)
-        if task is None or task.direction == "round_trip" or task.metro_code == "REGION":
+        if audit.direction == "round_trip" or audit.target == "REGION":
             continue
-        airports = task.destinations if task.direction == "outbound" else task.origins
-        wd = task.departure_date.weekday()
+        task = task_by_id.get(audit.task_id)
+        if task is not None:
+            if task.metro_code == "REGION":
+                continue
+            airports = task.destinations if task.direction == "outbound" else task.origins
+            dep_day = task.departure_date
+        else:
+            # Dynamically split Kiwi subtask: audit.target holds comma-separated IATA airport codes.
+            try:
+                dep_day = date.fromisoformat(audit.departure_date)
+            except ValueError:
+                continue
+            airports = tuple(
+                c.strip().upper()
+                for c in audit.target.split(",")
+                if len(c.strip()) == 3 and c.strip().isalpha()
+            )
+            if not airports:
+                continue
+
+        wd = dep_day.weekday()
         for code in airports:
-            if len(airports) == 1 or audit.status == "ok":
+            if audit.status in ("ok", "empty"):
+                if quoted_keys is not None:
+                    per_status = (
+                        "ok" if (audit.direction, code, dep_day) in quoted_keys else "empty"
+                    )
+                    statuses_by_key.setdefault((code, wd), set()).add(per_status)
+                elif len(airports) == 1 or audit.status == "ok":
+                    statuses_by_key.setdefault((code, wd), set()).add(audit.status)
+            else:
                 statuses_by_key.setdefault((code, wd), set()).add(audit.status)
 
     merged: dict[str, dict[int, date]] = {k: dict(v) for k, v in existing.items()}
@@ -103,7 +147,7 @@ async def run_engine(
         dead_weekdays=dead_weekdays,
         max_weekends=max_weekends,
     )
-    kiwi_tasks = build_kiwi_date_tasks(profile, windows, start_date=start_date)
+    kiwi_tasks = build_kiwi_batch_tasks(profile, google_tasks)
 
     if active_mode == "google":
         kiwi_tasks = []
@@ -152,7 +196,12 @@ async def run_engine(
             update={"min_interval_seconds": min(profile.rate_limit.min_interval_seconds, 0.5)}
         )
         try:
-            k_quotes, k_audits = await run_search_queue(kiwi_tasks, kiwi_fetcher, kiwi_rl)
+            k_quotes, k_audits = await run_search_queue(
+                kiwi_tasks,
+                kiwi_fetcher,
+                kiwi_rl,
+                split_on_truncated=split_kiwi_task,
+            )
             quotes.extend(k_quotes)
             audits.extend(k_audits)
         finally:
@@ -184,9 +233,10 @@ async def run_engine(
     )
 
     if not is_capped:
+        planned_tasks = [*kiwi_tasks, *google_tasks]
         updated_dead = (
-            _derive_dead_weekday_dates(google_tasks, audits, dead_dates, today)
-            if google_tasks
+            _derive_dead_weekday_dates(planned_tasks, audits, dead_dates, today, quotes=quotes)
+            if planned_tasks
             else dead_dates
         )
         store.save_run(report, updated_dead)

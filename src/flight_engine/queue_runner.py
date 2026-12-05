@@ -67,6 +67,7 @@ async def run_search_queue(
     fetcher: QuoteFetcher,
     rate_limit: RateLimitConfig,
     *,
+    split_on_truncated: Callable[[SearchTask], list[SearchTask]] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[list[Quote], list[TaskAudit]]:
@@ -84,10 +85,12 @@ async def run_search_queue(
     for idx, task in enumerate(tasks):
         queue.put_nowait((idx, task, 0))
 
+    next_idx = len(tasks)
     quotes_by_idx: dict[int, list[Quote]] = {}
     audits_by_idx: dict[int, TaskAudit] = {}
 
     async def _worker() -> None:
+        nonlocal next_idx
         while True:
             idx, task, attempt = await queue.get()
             try:
@@ -109,6 +112,21 @@ async def run_search_queue(
                 if audit.status == "blocked":
                     logger.warning("Task %s blocked (%s)", task.task_id, audit.detail)
                     await gate.trigger_cooldown(rate_limit.cooldown_seconds)
+
+                if audit.status == "truncated" and split_on_truncated is not None:
+                    subtasks = split_on_truncated(task)
+                    if subtasks:
+                        logger.info(
+                            "Splitting truncated task %s into %d subtasks (%s)",
+                            task.task_id,
+                            len(subtasks),
+                            audit.detail,
+                        )
+                        for sub in subtasks:
+                            sub_idx = next_idx
+                            next_idx += 1
+                            queue.put_nowait((sub_idx, sub, 0))
+                        continue
 
                 if audit.status in ("blocked", "error") and attempt < rate_limit.max_retries:
                     if audit.status == "error":
@@ -145,8 +163,8 @@ async def run_search_queue(
 
     all_quotes: list[Quote] = []
     all_audits: list[TaskAudit] = []
-    for idx in range(len(tasks)):
-        all_quotes.extend(quotes_by_idx.get(idx, ()))
+    for idx in range(next_idx):
         if idx in audits_by_idx:
+            all_quotes.extend(quotes_by_idx.get(idx, ()))
             all_audits.append(audits_by_idx[idx])
     return all_quotes, all_audits

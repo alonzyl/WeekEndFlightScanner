@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Literal, Protocol
 
 Direction = Literal["outbound", "return", "round_trip"]
-AuditStatus = Literal["ok", "empty", "blocked", "error", "cached_empty"]
+AuditStatus = Literal["ok", "empty", "truncated", "blocked", "error", "cached_empty"]
 
 
 @dataclass(frozen=True)

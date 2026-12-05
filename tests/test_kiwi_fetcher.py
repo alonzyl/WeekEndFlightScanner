@@ -9,14 +9,19 @@ from pathlib import Path
 import httpx
 import pytest
 
-from flight_engine.calendar_tasks import generate_pattern_windows
-from flight_engine.config import ProfileConfig, load_profile
+from flight_engine.calendar_tasks import build_search_tasks, generate_pattern_windows
+from flight_engine.cli import _derive_dead_weekday_dates
+from flight_engine.config import ProfileConfig, RateLimitConfig, load_profile
 from flight_engine.fetchers.kiwi_graphql import (
     KiwiQuoteFetcher,
+    build_kiwi_batch_tasks,
     build_kiwi_date_tasks,
     build_kiwi_destination_ids,
+    split_kiwi_task,
 )
-from flight_engine.models import SearchTask
+from flight_engine.models import DailyRunReport, RouteHint, SearchTask, TaskAudit
+from flight_engine.notify import render_markdown_report, render_telegram_messages
+from flight_engine.queue_runner import run_search_queue
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -94,7 +99,7 @@ async def test_kiwi_quote_fetcher_return_currency_stops_and_error_classification
         assert body["variables"]["search"]["itinerary"]["destination"]["ids"] == [
             "Station:airport:TLV"
         ]
-        assert body["variables"]["filter"]["limit"] == 1000
+        assert body["variables"]["filter"]["limit"] == 50
         return httpx.Response(
             200,
             json={
@@ -226,3 +231,217 @@ async def test_kiwi_quote_fetcher_return_currency_stops_and_error_classification
         ) as client:
             _, a = await KiwiQuoteFetcher(profile, client=client).fetch(ret_task)
             assert a.status == expected_status
+
+
+def test_build_kiwi_batch_tasks_chunks_airports_and_preserves_hour_windows():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    airports = ["ATH", "BCN", "BER", "BUD", "FCO", "LCA", "PRG"]
+    hints = [RouteHint(airport=code, source="test") for code in airports]
+    # Mark PRG dead on Wednesday (weekday=2) so it is pruned on Dec 9.
+    per_metro, _ = build_search_tasks(
+        profile,
+        hints,
+        start_date=date(2026, 12, 7),
+        dead_weekdays={"PRG": {2}},
+        max_weekends=1,
+    )
+    batches = build_kiwi_batch_tasks(profile, per_metro, batch_size=3)
+    assert batches
+
+    wed_out = [
+        t for t in batches if t.direction == "outbound" and t.departure_date == date(2026, 12, 9)
+    ]
+    assert len(wed_out) == 2  # 6 active airports (PRG pruned) -> 2 batches of 3
+    assert [t.destinations for t in wed_out] == [("ATH", "BCN", "BER"), ("BUD", "FCO", "LCA")]
+    assert all(t.earliest_dep_hour == 18 and t.latest_dep_hour == 23 for t in wed_out)
+    assert all(t.origins == ("TLV",) for t in wed_out)
+
+    # Chronological ordering keeps outbound & return interleaved.
+    dates = [t.departure_date for t in batches]
+    assert dates == sorted(dates)
+
+
+def test_split_kiwi_task_splits_airports_then_hours_then_stops():
+    batch = SearchTask(
+        task_id="kiwi:out:2026-12-09:18-23:b0",
+        direction="outbound",
+        origins=("TLV",),
+        destinations=("ATH", "BCN", "BUD", "PRG"),
+        departure_date=date(2026, 12, 9),
+        earliest_dep_hour=18,
+        latest_dep_hour=23,
+        metro_code="ATH,BCN,BUD,PRG",
+    )
+    halves = split_kiwi_task(batch)
+    assert len(halves) == 2
+    assert halves[0].destinations == ("ATH", "BCN")
+    assert halves[0].metro_code == "ATH,BCN"
+    assert halves[1].destinations == ("BUD", "PRG")
+    assert halves[1].metro_code == "BUD,PRG"
+
+    single_airport = SearchTask(
+        task_id="kiwi:out:2026-12-09:18-21:b0.a.a",
+        direction="outbound",
+        origins=("TLV",),
+        destinations=("ATH",),
+        departure_date=date(2026, 12, 9),
+        earliest_dep_hour=18,
+        latest_dep_hour=21,
+        metro_code="ATH",
+    )
+    hour_halves = split_kiwi_task(single_airport)
+    assert [(t.earliest_dep_hour, t.latest_dep_hour) for t in hour_halves] == [(18, 19), (20, 21)]
+
+    leaf = SearchTask(
+        task_id="kiwi:out:2026-12-09:18-18:b0.a.a.h0",
+        direction="outbound",
+        origins=("TLV",),
+        destinations=("ATH",),
+        departure_date=date(2026, 12, 9),
+        earliest_dep_hour=18,
+        latest_dep_hour=18,
+        metro_code="ATH",
+    )
+    assert split_kiwi_task(leaf) == []
+
+
+def _kiwi_itin(src: str, dst: str, dep_iso: str, arr_iso: str, fno: str, price: int) -> dict:
+    return {
+        "price": {"amount": str(price), "formattedValue": f"${price}"},
+        "sector": {
+            "duration": 7200,
+            "sectorSegments": [
+                {
+                    "segment": {
+                        "code": fno,
+                        "source": {"localTime": dep_iso, "station": {"code": src}},
+                        "destination": {"localTime": arr_iso, "station": {"code": dst}},
+                        "carrier": {"code": "A3", "name": "Aegean"},
+                    }
+                }
+            ],
+        },
+    }
+
+
+async def test_queue_auto_splits_truncated_kiwi_batch_and_verifies_all_airports():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    batch_task = SearchTask(
+        task_id="kiwi:out:2026-12-09:18-23:b0",
+        direction="outbound",
+        origins=("TLV",),
+        destinations=("ATH", "LCA", "PRG"),
+        departure_date=date(2026, 12, 9),
+        earliest_dep_hour=18,
+        latest_dep_hour=23,
+        metro_code="ATH,LCA,PRG",
+        currency="USD",
+        max_stops=0,
+    )
+
+    seen_requests: list[tuple[list[str], str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        itin = body["variables"]["search"]["itinerary"]
+        dst_ids = itin["destination"]["ids"]
+        dep_window = itin["outboundDepartureDate"]
+        seen_requests.append((dst_ids, dep_window["start"], dep_window["end"]))
+
+        if len(dst_ids) == 3:
+            # Simulate hitting the cap (>= split_threshold=2) on the 3-airport batch.
+            itins = [
+                _kiwi_itin("TLV", "ATH", "2026-12-09T20:00:00", "2026-12-09T22:00:00", "101", 80),
+                _kiwi_itin("TLV", "LCA", "2026-12-09T20:30:00", "2026-12-09T21:30:00", "102", 90),
+            ]
+        elif dst_ids == ["Station:airport:ATH"]:
+            itins = [
+                _kiwi_itin("TLV", "ATH", "2026-12-09T20:00:00", "2026-12-09T22:00:00", "101", 80),
+            ]
+        else:
+            # Split child ["LCA", "PRG"] returns only LCA (< threshold=2), proving PRG has none.
+            itins = [
+                _kiwi_itin("TLV", "LCA", "2026-12-09T22:30:00", "2026-12-09T23:30:00", "103", 110),
+            ]
+
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "onewayItineraries": {"__typename": "Itineraries", "itineraries": itins}
+                }
+            },
+        )
+
+    async def _no_sleep(_: float) -> None:
+        return None
+
+    rl = RateLimitConfig(concurrency=2, min_interval_seconds=0.1, jitter_seconds=0.0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        fetcher = KiwiQuoteFetcher(profile, split_threshold=2, client=client)
+        quotes, audits = await run_search_queue(
+            [batch_task],
+            fetcher,
+            rl,
+            split_on_truncated=split_kiwi_task,
+            sleep=_no_sleep,
+        )
+
+    # First request hit cap on 3 airports, then split into ["ATH"] and ["LCA", "PRG"].
+    assert len(seen_requests) == 3
+    assert all(
+        start == "2026-12-09T18:00:00" and end == "2026-12-09T23:59:59"
+        for _, start, end in seen_requests
+    )
+    # Parent truncated audit is replaced by the 2 verified child audits (no duplicate quotes).
+    assert len(audits) == 2
+    assert all(a.status == "ok" for a in audits)
+    assert sorted(q.legs[0].destination for q in quotes) == ["ATH", "LCA"]
+    assert sorted(q.legs[0].flight_number for q in quotes) == ["101", "103"]
+
+    # Dead-weekday derivation marks PRG dead on Wed (2), while ATH & LCA are live.
+    dead = _derive_dead_weekday_dates([batch_task], audits, {}, date(2026, 12, 5), quotes=quotes)
+    assert dead == {"PRG": {2: date(2026, 12, 5)}}
+
+
+def test_truncated_audit_not_marked_dead_and_reported_in_coverage():
+    leaf = SearchTask(
+        task_id="kiwi:out:2026-12-09:18-18:b0.a",
+        direction="outbound",
+        origins=("TLV",),
+        destinations=("PRG",),
+        departure_date=date(2026, 12, 9),
+        earliest_dep_hour=18,
+        latest_dep_hour=18,
+        metro_code="PRG",
+    )
+    trunc_audit = TaskAudit(
+        task_id=leaf.task_id,
+        direction="outbound",
+        target="PRG",
+        departure_date="2026-12-09",
+        status="truncated",
+        quotes_found=45,
+        detail="Kiwi returned 50 raw itineraries (>= 45 cap)",
+    )
+    dead = _derive_dead_weekday_dates([leaf], [trunc_audit], {}, date(2026, 12, 5), quotes=[])
+    assert dead == {}
+
+    report = DailyRunReport(
+        run_date=date(2026, 12, 5),
+        profile_name="tlv-europe-weekends",
+        origin="TLV",
+        currency="USD",
+        discovered_airports=("PRG",),
+        iaa_physical_only_airports=(),
+        deals=(),
+        audits=(trunc_audit,),
+        source_counts={"kiwi_graphql": 1},
+    )
+    md = render_markdown_report(report)
+    assert "truncated=1" in md
+    assert "Unverified / Failed Searches (1)" in md
+    assert "[truncated]" in md
+
+    tg = render_telegram_messages(report)
+    assert any("truncated=1" in msg for msg in tg)

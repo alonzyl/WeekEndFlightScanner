@@ -31,7 +31,9 @@ _CURRENCY_SYMBOLS: dict[str, str] = {
     "ILS": "₪",
 }
 
-_KIWI_LIMIT = 1000
+_KIWI_LIMIT = 50
+_KIWI_DEFAULT_SPLIT_THRESHOLD = 45
+_KIWI_DEFAULT_BATCH_SIZE = 5
 _RATE_LIMIT_KEYWORDS = ("rate", "limit", "throttl", "block", "too many")
 
 _PRICING_QUERY = """
@@ -156,6 +158,125 @@ def build_kiwi_date_tasks(
     return tasks
 
 
+def build_kiwi_batch_tasks(
+    profile: ProfileConfig,
+    per_metro_tasks: list[SearchTask],
+    *,
+    batch_size: int = _KIWI_DEFAULT_BATCH_SIZE,
+) -> list[SearchTask]:
+    """Batch per-metro SearchTasks by (date, direction, hour_span) into small airport groups.
+
+    Each batch queries at most ``batch_size`` explicit airports within the exact departure hour
+    window so Kiwi's 50-result server cap is rarely hit; any batch that still hits the cap is
+    automatically split by ``split_kiwi_task``.
+    """
+    if batch_size < 1:
+        raise ValueError("batch_size must be >= 1")
+
+    grouped: dict[tuple[date, Direction, int, int], set[str]] = {}
+    for task in per_metro_tasks:
+        if task.direction == "round_trip":
+            continue
+        lo_h = task.earliest_dep_hour if task.earliest_dep_hour is not None else 0
+        hi_h = task.latest_dep_hour if task.latest_dep_hour is not None else 23
+        remote_codes = task.destinations if task.direction == "outbound" else task.origins
+        bucket = grouped.setdefault((task.departure_date, task.direction, lo_h, hi_h), set())
+        for code in remote_codes:
+            cleaned = code.strip().upper()
+            if len(cleaned) == 3 and cleaned.isalpha() and cleaned != profile.origin:
+                bucket.add(cleaned)
+
+    ordered_keys = sorted(
+        grouped.keys(),
+        key=lambda item: (item[0], 0 if item[1] == "outbound" else 1, item[2], item[3]),
+    )
+
+    tasks: list[SearchTask] = []
+    for dep_day, direction, lo_h, hi_h in ordered_keys:
+        airports = sorted(grouped[(dep_day, direction, lo_h, hi_h)])
+        prefix = "out" if direction == "outbound" else "ret"
+        for batch_idx, start in enumerate(range(0, len(airports), batch_size)):
+            chunk = tuple(airports[start : start + batch_size])
+            origins = (profile.origin,) if direction == "outbound" else chunk
+            destinations = chunk if direction == "outbound" else (profile.origin,)
+            tasks.append(
+                SearchTask(
+                    task_id=f"kiwi:{prefix}:{dep_day.isoformat()}:{lo_h}-{hi_h}:b{batch_idx}",
+                    direction=direction,
+                    origins=origins,
+                    destinations=destinations,
+                    departure_date=dep_day,
+                    earliest_dep_hour=lo_h,
+                    latest_dep_hour=hi_h,
+                    metro_code=",".join(chunk),
+                    currency=profile.currency,
+                    max_stops=profile.max_stops,
+                    adults=profile.adults,
+                    cabin=profile.cabin,
+                )
+            )
+    return tasks
+
+
+def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
+    """Split a truncated Kiwi SearchTask in half (by airport batch first, then by hour span)."""
+    if task.direction == "round_trip":
+        return []
+
+    remote = task.destinations if task.direction == "outbound" else task.origins
+    if len(remote) > 1:
+        mid = len(remote) // 2
+        halves = ((remote[:mid], "a"), (remote[mid:], "b"))
+        subtasks: list[SearchTask] = []
+        for sub_codes, suffix in halves:
+            origins = task.origins if task.direction == "outbound" else sub_codes
+            destinations = sub_codes if task.direction == "outbound" else task.destinations
+            subtasks.append(
+                SearchTask(
+                    task_id=f"{task.task_id}.{suffix}",
+                    direction=task.direction,
+                    origins=origins,
+                    destinations=destinations,
+                    departure_date=task.departure_date,
+                    return_date=task.return_date,
+                    earliest_dep_hour=task.earliest_dep_hour,
+                    latest_dep_hour=task.latest_dep_hour,
+                    metro_code=",".join(sub_codes),
+                    currency=task.currency,
+                    max_stops=task.max_stops,
+                    adults=task.adults,
+                    cabin=task.cabin,
+                )
+            )
+        return subtasks
+
+    lo_h = task.earliest_dep_hour if task.earliest_dep_hour is not None else 0
+    hi_h = task.latest_dep_hour if task.latest_dep_hour is not None else 23
+    if lo_h < hi_h:
+        mid_h = (lo_h + hi_h) // 2
+        spans = ((lo_h, mid_h, "h0"), (mid_h + 1, hi_h, "h1"))
+        return [
+            SearchTask(
+                task_id=f"{task.task_id}.{suffix}",
+                direction=task.direction,
+                origins=task.origins,
+                destinations=task.destinations,
+                departure_date=task.departure_date,
+                return_date=task.return_date,
+                earliest_dep_hour=sub_lo,
+                latest_dep_hour=sub_hi,
+                metro_code=task.metro_code,
+                currency=task.currency,
+                max_stops=task.max_stops,
+                adults=task.adults,
+                cabin=task.cabin,
+            )
+            for sub_lo, sub_hi, suffix in spans
+        ]
+
+    return []
+
+
 def _currency_matches(formatted_value: str, expected_currency: str) -> bool:
     """Verify Kiwi formattedValue matches expected currency (rejects foreign fallback)."""
     if not formatted_value:
@@ -181,11 +302,13 @@ class KiwiQuoteFetcher:
         *,
         gl: str = "IL",
         timeout: float = 25.0,
+        split_threshold: int = _KIWI_DEFAULT_SPLIT_THRESHOLD,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._profile = profile
         self._gl = gl
         self._timeout = timeout
+        self._split_threshold = max(1, split_threshold)
         self._dest_ids = build_kiwi_destination_ids(profile)
         self._external_client = client
         self._client: httpx.AsyncClient | None = client
@@ -207,25 +330,35 @@ class KiwiQuoteFetcher:
             await self._client.aclose()
             self._client = None
 
+    def _resolve_station_ids(self, codes: tuple[str, ...]) -> list[str]:
+        if codes == ("REGION",):
+            return list(self._dest_ids)
+        return [
+            f"Station:airport:{c.strip().upper()}"
+            for c in codes
+            if c.strip() and c.strip().upper() != "REGION"
+        ]
+
     async def fetch(self, task: SearchTask) -> tuple[list[Quote], TaskAudit]:
         t0 = time.perf_counter()
-        target = task.metro_code or "REGION"
+        remote_codes = task.destinations if task.direction == "outbound" else task.origins
+        target = task.metro_code or ",".join(remote_codes) or "REGION"
         day_iso = task.departure_date.isoformat()
-        if not self._dest_ids:
+
+        src_ids = self._resolve_station_ids(task.origins)
+        dst_ids = self._resolve_station_ids(task.destinations)
+        if not src_ids or not dst_ids:
             return [], TaskAudit(
                 task_id=task.task_id,
                 direction=task.direction,
                 target=target,
                 departure_date=day_iso,
                 status="error",
-                detail="Kiwi requires at least one configured region or include_country",
+                detail="Kiwi requires at least one source and destination station or region",
             )
 
-        origin_id = f"Station:airport:{self._profile.origin}"
-        if task.direction == "outbound":
-            src_ids, dst_ids = [origin_id], self._dest_ids
-        else:
-            src_ids, dst_ids = self._dest_ids, [origin_id]
+        lo_h = max(0, min(23, task.earliest_dep_hour if task.earliest_dep_hour is not None else 0))
+        hi_h = max(lo_h, min(23, task.latest_dep_hour if task.latest_dep_hour is not None else 23))
 
         variables = {
             "search": {
@@ -233,8 +366,8 @@ class KiwiQuoteFetcher:
                     "source": {"ids": src_ids},
                     "destination": {"ids": dst_ids},
                     "outboundDepartureDate": {
-                        "start": f"{day_iso}T00:00:00",
-                        "end": f"{day_iso}T23:59:59",
+                        "start": f"{day_iso}T{lo_h:02d}:00:00",
+                        "end": f"{day_iso}T{hi_h:02d}:59:59",
                     },
                 },
                 "passengers": {"adults": task.adults, "children": 0, "infants": 0},
@@ -352,10 +485,12 @@ class KiwiQuoteFetcher:
             )
 
         itineraries = block.get("itineraries") or []
-        if len(itineraries) >= _KIWI_LIMIT:
+        is_truncated = len(itineraries) >= self._split_threshold
+        if is_truncated:
             logger.warning(
-                "kiwi_graphql hit limit=%d on %s; pricier/later flights may be truncated",
-                _KIWI_LIMIT,
+                "kiwi_graphql returned %d raw itineraries (>= %d cap) on %s; marking truncated",
+                len(itineraries),
+                self._split_threshold,
                 task.task_id,
             )
 
@@ -449,6 +584,21 @@ class KiwiQuoteFetcher:
                     source=self.name,
                     booking_url=booking_url,
                 )
+            )
+
+        if is_truncated:
+            return quotes, TaskAudit(
+                task_id=task.task_id,
+                direction=task.direction,
+                target=target,
+                departure_date=day_iso,
+                status="truncated",
+                quotes_found=len(quotes),
+                elapsed_ms=elapsed,
+                detail=(
+                    f"Kiwi returned {len(itineraries)} raw itineraries "
+                    f"(>= {self._split_threshold} cap)"
+                ),
             )
 
         status = "ok" if quotes else "empty"
