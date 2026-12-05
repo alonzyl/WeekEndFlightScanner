@@ -16,6 +16,7 @@ from flight_engine.models import DailyRunReport, FlightLeg, Quote, SearchTask, T
 from flight_engine.notify import (
     FileAndConsoleNotifier,
     TelegramNotifier,
+    render_html_report,
     render_markdown_report,
     render_telegram_messages,
 )
@@ -224,6 +225,20 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
 
     await FileAndConsoleNotifier(tmp_path).send(report)
     assert (tmp_path / "2026-12-04.md").exists()
+    assert (tmp_path / "2026-12-04.html").exists()
+
+    html_doc = render_html_report(report)
+    assert "<!DOCTYPE html>" in html_doc
+    assert "Cluj & <Napoca>" in html_doc  # JSON-encoded in script payload
+    assert "https://example.com/ret?a=1&b=2" in html_doc
+    assert "HTTP 429" in html_doc
+
+    # Default Telegram message uses expandable blockquote for coverage.
+    full_chunks = render_telegram_messages(report)
+    assert len(full_chunks) == 1
+    assert "<blockquote expandable>" in full_chunks[0]
+    assert "<code>W6 123</code>" in full_chunks[0]
+    assert "Book Ret</a>" in full_chunks[0]
 
     # Even with tiny max_chars=120, oversized deal blocks split cleanly and escape HTML.
     chunks = render_telegram_messages(report, max_chars=120)
@@ -232,17 +247,24 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
     joined = "\n".join(chunks)
     assert "Cluj &amp; &lt;Napoca&gt;" in joined
 
-    sent_payloads: list[dict[str, object]] = []
+    sent_messages: list[dict[str, object]] = []
+    sent_documents: list[tuple[str, bytes]] = []
 
     def tg_handler(request: httpx.Request) -> httpx.Response:
-        sent_payloads.append(json.loads(request.content))
+        if request.url.path.endswith("/sendMessage"):
+            sent_messages.append(json.loads(request.content))
+        elif request.url.path.endswith("/sendDocument"):
+            sent_documents.append((request.url.path, request.content))
         return httpx.Response(200, json={"ok": True})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(tg_handler)) as client:
         tg = TelegramNotifier(bot_token="123:ABC", chat_id="999", client=client)
         await tg.send(report)
-    assert len(sent_payloads) >= 1
-    assert sent_payloads[0]["chat_id"] == "999"
+    assert len(sent_messages) >= 1
+    assert sent_messages[0]["chat_id"] == "999"
+    assert len(sent_documents) == 1
+    assert b"flight-deals-2026-12-04.html" in sent_documents[0][1]
+    assert b"<!DOCTYPE html>" in sent_documents[0][1]
 
 
 def test_build_trip_deals_caps_per_destination_metro():

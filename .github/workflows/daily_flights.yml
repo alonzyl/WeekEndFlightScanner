@@ -56,10 +56,12 @@ jobs:
             git push
           fi
 
-      - name: Upload Markdown report artifact
+      - name: Upload report artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: flight-report
-          path: reports/*.md
+          path: |
+            reports/*.md
+            reports/*.html
           retention-days: 14
