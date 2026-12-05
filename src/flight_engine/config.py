@@ -116,6 +116,7 @@ class ProfileConfig(BaseModel):
     report_dir: str = "reports"
     negative_cache_days: int = Field(default=7, ge=1, le=30)
     top_deals_limit: int = Field(default=25, ge=1, le=100)
+    max_deals_per_destination: int | None = Field(default=2, ge=1, le=20)
 
     legacy_rt_hubs: list[str] = Field(default_factory=list)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)

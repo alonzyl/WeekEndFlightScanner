@@ -278,4 +278,19 @@ def build_trip_deals(
         scored.append(replace(d, score=score))
 
     scored.sort(key=lambda d: (-d.score, d.total_price, -d.usable_hours))
-    return scored[: profile.top_deals_limit]
+
+    per_dest_cap = profile.max_deals_per_destination
+    if per_dest_cap is None:
+        return scored[: profile.top_deals_limit]
+
+    selected: list[TripDeal] = []
+    counts_by_metro: dict[str, int] = {}
+    for d in scored:
+        dest_key = metro_map.get(d.outbound.destination.upper(), d.outbound.destination.upper())
+        if counts_by_metro.get(dest_key, 0) >= per_dest_cap:
+            continue
+        counts_by_metro[dest_key] = counts_by_metro.get(dest_key, 0) + 1
+        selected.append(d)
+        if len(selected) >= profile.top_deals_limit:
+            break
+    return selected

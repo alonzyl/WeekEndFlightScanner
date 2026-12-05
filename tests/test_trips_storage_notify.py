@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -243,3 +243,100 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
         await tg.send(report)
     assert len(sent_payloads) >= 1
     assert sent_payloads[0]["chat_id"] == "999"
+
+
+def test_build_trip_deals_caps_per_destination_metro():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"max_deals_per_destination": 2, "top_deals_limit": 10}
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    windows = generate_pattern_windows(profile, date(2027, 1, 4), max_weekends=3)
+
+    # 3 cheap weekends to Rome (mixing FCO & CIA under metro ROM) + 1 pricier weekend to Prague.
+    quotes: list[Quote] = []
+    for idx, thu_day in enumerate((date(2027, 1, 7), date(2027, 1, 14), date(2027, 1, 21))):
+        sat_day = thu_day + timedelta(days=2)
+        airport = "FCO" if idx < 2 else "CIA"
+        quotes.append(
+            Quote(
+                "outbound",
+                50.0 + idx,
+                "USD",
+                (
+                    _leg(
+                        "W4",
+                        f"10{idx}",
+                        "TLV",
+                        airport,
+                        datetime(thu_day.year, thu_day.month, thu_day.day, 21, 0),
+                        datetime(thu_day.year, thu_day.month, thu_day.day, 23, 30),
+                    ),
+                ),
+                "kiwi_graphql",
+            )
+        )
+        quotes.append(
+            Quote(
+                "return",
+                50.0 + idx,
+                "USD",
+                (
+                    _leg(
+                        "W4",
+                        f"20{idx}",
+                        airport,
+                        "TLV",
+                        datetime(sat_day.year, sat_day.month, sat_day.day, 20, 0),
+                        datetime(sat_day.year, sat_day.month, sat_day.day, 23, 30),
+                    ),
+                ),
+                "kiwi_graphql",
+            )
+        )
+
+    quotes.extend(
+        [
+            Quote(
+                "outbound",
+                120.0,
+                "USD",
+                (
+                    _leg(
+                        "QS",
+                        "1",
+                        "TLV",
+                        "PRG",
+                        datetime(2027, 1, 7, 21, 0),
+                        datetime(2027, 1, 7, 23, 50),
+                    ),
+                ),
+                "kiwi_graphql",
+            ),
+            Quote(
+                "return",
+                120.0,
+                "USD",
+                (
+                    _leg(
+                        "QS",
+                        "2",
+                        "PRG",
+                        "TLV",
+                        datetime(2027, 1, 9, 20, 0),
+                        datetime(2027, 1, 9, 23, 50),
+                    ),
+                ),
+                "kiwi_graphql",
+            ),
+        ]
+    )
+
+    deals = build_trip_deals(profile, rules, windows, quotes)
+    cities = [d.destination_city for d in deals]
+    assert cities.count("Rome") == 2
+    assert cities.count("Prague") == 1
+    assert len(deals) == 3
+
+    # Setting max_deals_per_destination=None disables the cap.
+    uncapped = profile.model_copy(update={"max_deals_per_destination": None})
+    assert len(build_trip_deals(uncapped, rules, windows, quotes)) == 4

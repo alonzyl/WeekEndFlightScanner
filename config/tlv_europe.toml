@@ -31,6 +31,7 @@ data_dir = "data"
 report_dir = "reports"
 negative_cache_days = 7
 top_deals_limit = 25
+max_deals_per_destination = 2
 
 # Legacy full-service hubs where standalone one-ways can be pricier than packaged round-trips.
 legacy_rt_hubs = [
