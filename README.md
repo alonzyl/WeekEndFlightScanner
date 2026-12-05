@@ -27,7 +27,7 @@ python3.12 -m venv .venv
 # Quick dry run (Phase 1 route discovery + task count only, ~2 seconds)
 .venv/bin/flight-engine run --config config/tlv_europe.toml --dry-run
 
-# Fast full-5-month cloud-safe scan via Kiwi GraphQL (~1-2 minutes for ALL of Europe!)
+# Full-5-month cloud-safe scan via Kiwi GraphQL (5-airport batches + auto-split on cap, ~15-25 min)
 .venv/bin/flight-engine run --config config/tlv_europe.toml --fetcher kiwi --no-telegram
 
 # Fast live smoke test with Google Flights SSR (1 weekend, 50 queries, ~80 seconds)
@@ -54,7 +54,7 @@ Invoke via `.venv/bin/flight-engine run ...` or `.venv/bin/python -m flight_engi
 |---|---|---|
 | `--config PATH` | *(required)* | Path to your travel profile TOML (e.g. `config/tlv_europe.toml`). |
 | `--baggage-rules PATH` | `config/baggage_rules.toml` | Per-carrier personal-item and cabin-trolley fee rules. |
-| `--fetcher {google,kiwi,both}` | *(from profile)* | Choose Phase-2 pricing source: `google` (airline-direct prices, residential IP), `kiwi` (fast ~1–2 min for 5 months, works on GitHub Actions), or `both` (merges both and keeps the cheaper price per flight). |
+| `--fetcher {google,kiwi,both}` | *(from profile)* | Choose Phase-2 pricing source: `google` (airline-direct prices, residential IP), `kiwi` (batched explicit airports + auto-split on Kiwi's 50-result cap, ~15–25 min for 5 months, works on GitHub Actions), or `both` (merges both and keeps the cheaper price per flight). |
 | `--dry-run` | `false` | Run Phase 1 route discovery and Phase 1.5 task planning only (zero Phase-2 queries). |
 | `--max-weekends N` | *(none)* | Limit scan to the first `N` rolling weekends (`N >= 1`). Skips writing `data/` cache/history. |
 | `--max-tasks N` | *(none)* | Cap total Phase-2 Google Flights queries to `N` (`N >= 1`). Skips writing `data/` cache/history. |
@@ -92,6 +92,7 @@ All fields are strictly validated by Pydantic (`extra="forbid"`—misspelled key
 | `tolerance_minutes` | `120` | Flexibility around pattern departure/arrival boundaries (`0..360` min). |
 | `price_weight` / `time_weight` | `0.55` / `0.45` | Ranking balance between lower price and more usable hours at the destination. |
 | `top_deals_limit` | `25` | Maximum deals included in reports (`1..100`). |
+| `max_deals_per_destination` | `2` | Maximum deals per destination metro in the top list (`1..20`, or omit/`null` for unlimited) so reports show a wider variety of cities. |
 
 ### Storage Mode (Option B vs Option A) & Fetcher
 | Key | Example | Description |
@@ -143,7 +144,7 @@ In your GitHub repo: **Settings → Secrets and variables → Actions → New re
 
 ### 3. Automatic & Manual Runs
 The workflow in `.github/workflows/daily_flights.yml`:
-- Runs automatically every day at **`05:00 UTC`** (`07:00 IST` / `08:00 IDT`) using **`--fetcher kiwi`** (Google Flights blocks GitHub Actions' Azure datacenter IPs, whereas Kiwi runs the entire 5-month European scan from Azure in ~2 minutes and still attaches direct Google Flights booking links).
+- Runs automatically every day at **`04:00 UTC`** (`06:00 IST` / `07:00 IDT`) using **`--fetcher kiwi`** (Google Flights blocks GitHub Actions' Azure datacenter IPs, whereas Kiwi runs the full 5-month European scan in explicit 5-airport batches with narrowed hour windows and auto-split on Kiwi's 50-result cap in ~15–25 minutes, and still attaches direct Google Flights booking links).
 - Can be triggered manually anytime under **Actions → Daily Flight Discovery → Run workflow** (enter a positive integer in `max_weekends` for a quick test, or leave blank for the full 5-month run).
 - Commits `data/` back to the repo on uncapped runs (Option B) and uploads `reports/*.md` as a 14-day workflow artifact.
 
