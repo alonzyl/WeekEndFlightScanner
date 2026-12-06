@@ -20,6 +20,13 @@ class PatternWindow:
     return_date: date  # Nominal return evening date (e.g. Saturday or Sunday)
 
 
+def weekend_key_for_return(return_date: date) -> tuple[int, int]:
+    """Return the (iso_year, iso_week) weekend key, keeping Monday returns in the same weekend."""
+    anchor = return_date - timedelta(days=1) if return_date.weekday() == 0 else return_date
+    iso_year, iso_week, _ = anchor.isocalendar()
+    return (iso_year, iso_week)
+
+
 def generate_pattern_windows(
     profile: ProfileConfig,
     start_date: date,
@@ -42,14 +49,16 @@ def generate_pattern_windows(
             ret_date = cur + timedelta(days=delta)
             if ret_date > end_date:
                 continue
-            iso_year, iso_week, _ = ret_date.isocalendar()
+            if any(b.overlaps(cur, ret_date) for b in profile.blackout_dates):
+                continue
+            week_key = weekend_key_for_return(ret_date)
             if (
                 max_weekends is not None
-                and (iso_year, iso_week) not in seen_week_keys
+                and week_key not in seen_week_keys
                 and len(seen_week_keys) >= max_weekends
             ):
                 continue
-            seen_week_keys.add((iso_year, iso_week))
+            seen_week_keys.add(week_key)
             windows.append(PatternWindow(pattern=pat, outbound_date=cur, return_date=ret_date))
         cur += timedelta(days=1)
     return windows

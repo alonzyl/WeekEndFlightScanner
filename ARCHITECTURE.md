@@ -68,7 +68,7 @@ TripDeal[]  ──► DailyRunReport
 | `src/flight_engine/storage.py` | `JsonRunStore` (Option B atomic `.tmp` + `os.replace`, per-`(airport, weekday)` cached-on dates, origin-scoped) and `NullRunStore` (Option A). |
 | `src/flight_engine/notify.py` | Markdown report renderer, Telegram HTML chunker (`<= 4000` chars with safe tag-preserving splitting & escaping), `FileAndConsoleNotifier`, `TelegramNotifier`. |
 | `src/flight_engine/cli.py` | `argparse` CLI (`flight-engine run`), wires Phases 1–3, updates dead-weekday cache only on uncapped runs. |
-| `.github/workflows/daily_flights.yml` | Free daily GitHub Actions cron (`04:00 UTC` / `06:00 IST`, 330m timeout, safe env-var input validation, commits `data/` on uncapped runs). |
+| `.github/workflows/daily_flights.yml` | Free daily GitHub Actions cron (`03:17 UTC` / `05:17 IST`, 330m timeout, safe env-var input validation, commits `data/` on uncapped runs with earlier-day history protection). |
 | `tests/` | 29 fast offline unit tests (`httpx.MockTransport` and injected `fetch_html`/`sleep`/`clock`—zero live network calls). |
 | `RESEARCH_REPORT.md` | Full empirical feasibility investigation and live endpoint probe evidence (2026-12-04). |
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -86,6 +87,23 @@ class TravelPattern(BaseModel):
         return WEEKDAY_MAP[self.return_day]
 
 
+class BlackoutDateRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def _check_order(self) -> BlackoutDateRange:
+        if self.start > self.end:
+            raise ValueError(f"blackout start ({self.start}) cannot be after end ({self.end})")
+        return self
+
+    def overlaps(self, trip_start: date, trip_end: date) -> bool:
+        """Return True if inclusive [trip_start, trip_end] overlaps inclusive [start, end]."""
+        return trip_start <= self.end and self.start <= trip_end
+
+
 class ProfileConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -116,7 +134,9 @@ class ProfileConfig(BaseModel):
     report_dir: str = "reports"
     negative_cache_days: int = Field(default=7, ge=1, le=30)
     top_deals_limit: int = Field(default=25, ge=1, le=100)
-    max_deals_per_destination: int | None = Field(default=2, ge=1, le=20)
+    max_deals_per_destination: int | None = Field(default=2, ge=0, le=20)
+    max_deals_per_weekend: int | None = Field(default=3, ge=0, le=20)
+    blackout_dates: list[BlackoutDateRange] = Field(default_factory=list)
 
     legacy_rt_hubs: list[str] = Field(default_factory=list)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
@@ -138,6 +158,11 @@ class ProfileConfig(BaseModel):
         if not _CODE3_RE.match(code):
             raise ValueError(f"currency must be a 3-letter ISO code, got {v!r}")
         return code
+
+    @field_validator("max_deals_per_destination", "max_deals_per_weekend")
+    @classmethod
+    def _zero_disables_cap(cls, v: int | None) -> int | None:
+        return None if v == 0 else v
 
     @model_validator(mode="after")
     def _check_budget(self) -> ProfileConfig:

@@ -32,6 +32,7 @@ report_dir = "reports"
 negative_cache_days = 7
 top_deals_limit = 25
 max_deals_per_destination = 2
+max_deals_per_weekend = 3
 
 # Legacy full-service hubs where standalone one-ways can be pricier than packaged round-trips.
 legacy_rt_hubs = [
@@ -53,6 +54,10 @@ MIL = ["MXP", "BGY", "LIN"]
 ROM = ["FCO", "CIA"]
 BUH = ["OTP", "BBU"]
 VIE = ["VIE", "BTS"]
+
+[[blackout_dates]]
+start = "2027-01-14"
+end = "2027-01-24"
 
 [[patterns]]
 name = "thu-eve-to-sat-night"

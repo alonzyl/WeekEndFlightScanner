@@ -22,7 +22,7 @@ from flight_engine.notify import FileAndConsoleNotifier, TelegramNotifier
 from flight_engine.queue_runner import run_search_queue
 from flight_engine.sources import discover_all_routes
 from flight_engine.storage import build_run_store
-from flight_engine.trips import build_trip_deals
+from flight_engine.trips import build_trip_deals_and_offers
 
 logger = logging.getLogger(__name__)
 FetcherMode = Literal["google", "kiwi", "both"]
@@ -219,7 +219,7 @@ async def run_engine(
             await google_fetcher.aclose()
 
     # Phase 3: Trip combination, storage, and notifications
-    deals = build_trip_deals(profile, baggage_rules, windows, quotes)
+    deals, all_offers = build_trip_deals_and_offers(profile, baggage_rules, windows, quotes)
     report = DailyRunReport(
         run_date=today,
         profile_name=profile.name,
@@ -239,7 +239,7 @@ async def run_engine(
             if planned_tasks
             else dead_dates
         )
-        store.save_run(report, updated_dead)
+        store.save_run(report, updated_dead, full_offers=all_offers)
     else:
         logger.info("Skipping history/cache persistence for capped test run")
 

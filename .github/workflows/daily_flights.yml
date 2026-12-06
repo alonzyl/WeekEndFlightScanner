@@ -2,8 +2,8 @@ name: Daily Flight Discovery
 
 on:
   schedule:
-    # 04:00 UTC daily (06:00 IST / 07:00 IDT)
-    - cron: "0 4 * * *"
+    # 03:17 UTC daily (05:17 IST / 06:17 IDT) — off the top of the hour to avoid cron delays
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       max_weekends:
@@ -51,8 +51,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f data/ || true
+          TODAY_UTC="$(date -u +%Y-%m-%d)"
+          while IFS=$'\t' read -r status path; do
+            [ -z "$status" ] && continue
+            base="$(basename "$path")"
+            if [[ "$base" =~ ^(full-)?([0-9]{4}-[0-9]{2}-[0-9]{2})\.json$ ]]; then
+              file_date="${BASH_REMATCH[2]}"
+              if [[ "$file_date" < "$TODAY_UTC" && "$status" != "A" ]]; then
+                echo "ERROR: Refusing to modify or delete earlier-day history file: $path ($status)" >&2
+                exit 1
+              fi
+            fi
+          done < <(git diff --cached --no-renames --name-status -- data/history/)
           if ! git diff --cached --quiet; then
-            git commit -m "chore: daily flight discovery snapshot $(date -u +%Y-%m-%d)"
+            git commit -m "chore: daily flight discovery snapshot $TODAY_UTC"
             git push
           fi
 

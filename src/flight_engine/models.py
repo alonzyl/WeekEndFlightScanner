@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal, Protocol
@@ -107,6 +108,33 @@ class TripDeal:
 
 
 @dataclass(frozen=True)
+class FullOffer:
+    """One verified round-trip offer persisted to full daily history."""
+
+    outbound_date: date
+    return_date: date
+    destination: str
+    destination_city: str
+    destination_airports: tuple[str, ...]
+    price: float
+    currency: str
+    airline: str
+    outbound_airline: str
+    return_airline: str
+    outbound_flight_number: str
+    return_flight_number: str
+    outbound_departure: datetime
+    outbound_arrival: datetime
+    return_departure: datetime
+    return_arrival: datetime
+    nonstop: bool
+    booking_links: dict[str, str]
+    pattern_name: str
+    usable_hours: float
+    score: float
+
+
+@dataclass(frozen=True)
 class DailyRunReport:
     """Complete output of one daily engine run."""
 
@@ -145,7 +173,11 @@ class RunStore(Protocol):
     ) -> dict[str, dict[int, date]]: ...
 
     def save_run(
-        self, report: DailyRunReport, dead_weekday_dates: dict[str, dict[int, date]]
+        self,
+        report: DailyRunReport,
+        dead_weekday_dates: dict[str, dict[int, date]],
+        *,
+        full_offers: Sequence[FullOffer] | None = None,
     ) -> None: ...
 
 

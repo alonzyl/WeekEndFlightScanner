@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from flight_engine.calendar_tasks import PatternWindow
+from flight_engine.calendar_tasks import PatternWindow, weekend_key_for_return
 from flight_engine.config import BaggageRulesConfig, ProfileConfig, clock_to_minutes
-from flight_engine.models import FlightLeg, Quote, TripDeal
+from flight_engine.models import FlightLeg, FullOffer, Quote, TripDeal
 from flight_engine.sources.geo import airport_city, airport_timezone
 
 _UTC = ZoneInfo("UTC")
@@ -121,13 +121,60 @@ def _typical_savings_pct(out_q: Quote, ret_q: Quote, base_total: float) -> float
     return None
 
 
-def build_trip_deals(
+@dataclass(frozen=True)
+class _CandidateRecord:
+    deal: TripDeal
+    weekend_key: tuple[int, int]
+    destination_airport: str
+    nonstop: bool
+    outbound_arrival: datetime
+    return_arrival: datetime
+    outbound_booking_url: str
+    return_booking_url: str
+
+
+def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
+    d = rec.deal
+    airline = (
+        d.outbound.carrier
+        if d.outbound.carrier == d.inbound.carrier
+        else f"{d.outbound.carrier}/{d.inbound.carrier}"
+    )
+    return FullOffer(
+        outbound_date=d.outbound.departure_local.date(),
+        return_date=d.inbound.departure_local.date(),
+        destination=rec.destination_airport,
+        destination_city=d.destination_city,
+        destination_airports=d.destination_airports,
+        price=d.total_price,
+        currency=d.currency,
+        airline=airline,
+        outbound_airline=d.outbound.carrier,
+        return_airline=d.inbound.carrier,
+        outbound_flight_number=d.outbound.flight_number,
+        return_flight_number=d.inbound.flight_number,
+        outbound_departure=d.outbound.departure_local,
+        outbound_arrival=rec.outbound_arrival,
+        return_departure=d.inbound.departure_local,
+        return_arrival=rec.return_arrival,
+        nonstop=rec.nonstop,
+        booking_links={
+            "outbound": rec.outbound_booking_url,
+            "return": rec.return_booking_url,
+        },
+        pattern_name=d.pattern_name,
+        usable_hours=d.usable_hours,
+        score=d.score,
+    )
+
+
+def build_trip_deals_and_offers(
     profile: ProfileConfig,
     baggage_rules: BaggageRulesConfig,
     windows: list[PatternWindow],
     quotes: list[Quote],
-) -> list[TripDeal]:
-    """Pair verified outbound and return quotes into ranked TripDeals under budget."""
+) -> tuple[list[TripDeal], list[FullOffer]]:
+    """Pair verified outbound and return quotes into top TripDeals and all FullOffers."""
     metro_map = _airport_to_metro(profile)
     out_by_key: dict[tuple[str, date], list[Quote]] = {}
     ret_by_key: dict[tuple[str, date], list[Quote]] = {}
@@ -145,10 +192,13 @@ def build_trip_deals(
             ret_by_key.setdefault((metro, q.legs[0].departure_local.date()), []).append(q)
 
     metros = sorted({m for m, _ in out_by_key} & {m for m, _ in ret_by_key})
-    raw_candidates: list[TripDeal] = []
+    raw_candidates: list[_CandidateRecord] = []
 
     for metro in metros:
         for win in windows:
+            if any(b.overlaps(win.outbound_date, win.return_date) for b in profile.blackout_dates):
+                continue
+
             out_quotes: list[Quote] = []
             for d_off in (-1, 0, 1):
                 key = (metro, win.outbound_date + timedelta(days=d_off))
@@ -175,6 +225,8 @@ def build_trip_deals(
             if not valid_returns:
                 continue
 
+            weekend_key = weekend_key_for_return(win.return_date)
+
             for out_q in out_quotes:
                 out_first, out_last = out_q.legs[0], out_q.legs[-1]
                 out_tol = _outbound_tolerance_used(
@@ -185,7 +237,15 @@ def build_trip_deals(
                 arr_utc = _to_utc(out_last.arrival_local, out_last.destination)
 
                 for ret_q, ret_tol in valid_returns:
-                    ret_first = ret_q.legs[0]
+                    ret_first, ret_last = ret_q.legs[0], ret_q.legs[-1]
+                    if any(
+                        b.overlaps(
+                            out_first.departure_local.date(),
+                            ret_last.arrival_local.date(),
+                        )
+                        for b in profile.blackout_dates
+                    ):
+                        continue
                     if not profile.allow_mixed_airlines and out_first.carrier != ret_first.carrier:
                         continue
                     if (
@@ -218,37 +278,47 @@ def build_trip_deals(
                         if url
                     )
 
+                    deal = TripDeal(
+                        pattern_name=win.pattern.name,
+                        destination_city=airport_city(out_last.destination),
+                        destination_airports=dest_airports,
+                        outbound=out_first,
+                        inbound=ret_first,
+                        total_price=total_price,
+                        currency=profile.currency.upper(),
+                        usable_hours=usable_hours,
+                        score=0.0,
+                        is_separate_tickets=True,
+                        is_mixed_airlines=out_first.carrier != ret_first.carrier,
+                        is_different_airports=out_last.destination != ret_first.origin,
+                        tolerance_minutes_used=tol_used,
+                        booking_links=booking_links,
+                        baggage_note=bag_note,
+                        fx_warning=(
+                            "Separate tickets: pay in airline's native currency to avoid DCC."
+                        ),
+                        typical_savings_pct=_typical_savings_pct(out_q, ret_q, base_total),
+                    )
                     raw_candidates.append(
-                        TripDeal(
-                            pattern_name=win.pattern.name,
-                            destination_city=airport_city(out_last.destination),
-                            destination_airports=dest_airports,
-                            outbound=out_first,
-                            inbound=ret_first,
-                            total_price=total_price,
-                            currency=profile.currency.upper(),
-                            usable_hours=usable_hours,
-                            score=0.0,
-                            is_separate_tickets=True,
-                            is_mixed_airlines=out_first.carrier != ret_first.carrier,
-                            is_different_airports=out_last.destination != ret_first.origin,
-                            tolerance_minutes_used=tol_used,
-                            booking_links=booking_links,
-                            baggage_note=bag_note,
-                            fx_warning=(
-                                "Separate tickets: pay in airline's native currency to avoid DCC."
-                            ),
-                            typical_savings_pct=_typical_savings_pct(out_q, ret_q, base_total),
+                        _CandidateRecord(
+                            deal=deal,
+                            weekend_key=weekend_key,
+                            destination_airport=out_last.destination,
+                            nonstop=len(out_q.legs) == 1 and len(ret_q.legs) == 1,
+                            outbound_arrival=out_last.arrival_local,
+                            return_arrival=ret_last.arrival_local,
+                            outbound_booking_url=out_q.booking_url,
+                            return_booking_url=ret_q.booking_url,
                         )
                     )
 
     if not raw_candidates:
-        return []
+        return [], []
 
-    dedup: dict[tuple[object, ...], TripDeal] = {}
-    for deal in raw_candidates:
+    dedup: dict[tuple[object, ...], _CandidateRecord] = {}
+    for rec in raw_candidates:
+        deal = rec.deal
         key = (
-            deal.pattern_name,
             deal.outbound.carrier,
             deal.outbound.flight_number,
             deal.outbound.departure_local,
@@ -257,13 +327,17 @@ def build_trip_deals(
             deal.inbound.departure_local,
         )
         prev = dedup.get(key)
-        if prev is None or deal.total_price < prev.total_price:
-            dedup[key] = deal
+        if prev is None or (deal.total_price, deal.tolerance_minutes_used) < (
+            prev.deal.total_price,
+            prev.deal.tolerance_minutes_used,
+        ):
+            dedup[key] = rec
 
     unique = list(dedup.values())
-    max_hours = max(d.usable_hours for d in unique) or 1.0
-    scored: list[TripDeal] = []
-    for d in unique:
+    max_hours = max(r.deal.usable_hours for r in unique) or 1.0
+    scored: list[_CandidateRecord] = []
+    for rec in unique:
+        d = rec.deal
         price_score = max(0.0, 1.0 - (d.total_price / profile.max_budget))
         time_score = d.usable_hours / max_hours
         pref_bonus = 0.05 if d.total_price <= profile.preferred_budget else 0.0
@@ -275,22 +349,100 @@ def build_trip_deals(
             - tol_penalty,
             4,
         )
-        scored.append(replace(d, score=score))
+        scored.append(replace(rec, deal=replace(d, score=score)))
 
-    scored.sort(key=lambda d: (-d.score, d.total_price, -d.usable_hours))
+    all_offers = sorted(
+        (_to_full_offer(rec) for rec in scored),
+        key=lambda o: (o.outbound_date, o.return_date, o.price, -o.score, o.destination),
+    )
 
     per_dest_cap = profile.max_deals_per_destination
-    if per_dest_cap is None:
-        return scored[: profile.top_deals_limit]
+    per_weekend_cap = profile.max_deals_per_weekend
 
-    selected: list[TripDeal] = []
-    counts_by_metro: dict[str, int] = {}
-    for d in scored:
-        dest_key = metro_map.get(d.outbound.destination.upper(), d.outbound.destination.upper())
+    if per_weekend_cap is not None:
+        by_weekend: dict[tuple[int, int], list[_CandidateRecord]] = {}
+        for rec in scored:
+            by_weekend.setdefault(rec.weekend_key, []).append(rec)
+
+        selected: list[TripDeal] = []
+        counts_by_metro: dict[str, int] = {}
+        for wk in sorted(by_weekend):
+            wk_recs = sorted(
+                by_weekend[wk],
+                key=lambda r: (r.deal.total_price, -r.deal.score, -r.deal.usable_hours),
+            )
+            wk_count = 0
+            picked_indices: set[int] = set()
+            seen_wk_metros: set[str] = set()
+
+            # Pass 1: prefer distinct destination metros within a weekend so one city's
+            # multiple patterns don't consume both its weekend slots and global destination cap.
+            for idx, rec in enumerate(wk_recs):
+                dest_key = metro_map.get(
+                    rec.destination_airport.upper(), rec.destination_airport.upper()
+                )
+                if dest_key in seen_wk_metros:
+                    continue
+                if per_dest_cap is not None and counts_by_metro.get(dest_key, 0) >= per_dest_cap:
+                    continue
+                seen_wk_metros.add(dest_key)
+                counts_by_metro[dest_key] = counts_by_metro.get(dest_key, 0) + 1
+                selected.append(rec.deal)
+                picked_indices.add(idx)
+                wk_count += 1
+                if len(selected) >= profile.top_deals_limit:
+                    return selected, all_offers
+                if wk_count >= per_weekend_cap:
+                    break
+
+            # Pass 2: if fewer than per_weekend_cap distinct metros existed, fill remaining slots.
+            if wk_count < per_weekend_cap:
+                for idx, rec in enumerate(wk_recs):
+                    if idx in picked_indices:
+                        continue
+                    dest_key = metro_map.get(
+                        rec.destination_airport.upper(), rec.destination_airport.upper()
+                    )
+                    if (
+                        per_dest_cap is not None
+                        and counts_by_metro.get(dest_key, 0) >= per_dest_cap
+                    ):
+                        continue
+                    counts_by_metro[dest_key] = counts_by_metro.get(dest_key, 0) + 1
+                    selected.append(rec.deal)
+                    wk_count += 1
+                    if len(selected) >= profile.top_deals_limit:
+                        return selected, all_offers
+                    if wk_count >= per_weekend_cap:
+                        break
+        return selected, all_offers
+
+    scored_recs = sorted(
+        scored,
+        key=lambda r: (-r.deal.score, r.deal.total_price, -r.deal.usable_hours),
+    )
+    if per_dest_cap is None:
+        return [r.deal for r in scored_recs[: profile.top_deals_limit]], all_offers
+
+    selected = []
+    counts_by_metro = {}
+    for rec in scored_recs:
+        dest_key = metro_map.get(rec.destination_airport.upper(), rec.destination_airport.upper())
         if counts_by_metro.get(dest_key, 0) >= per_dest_cap:
             continue
         counts_by_metro[dest_key] = counts_by_metro.get(dest_key, 0) + 1
-        selected.append(d)
+        selected.append(rec.deal)
         if len(selected) >= profile.top_deals_limit:
             break
-    return selected
+    return selected, all_offers
+
+
+def build_trip_deals(
+    profile: ProfileConfig,
+    baggage_rules: BaggageRulesConfig,
+    windows: list[PatternWindow],
+    quotes: list[Quote],
+) -> list[TripDeal]:
+    """Pair verified outbound and return quotes into ranked TripDeals under budget."""
+    deals, _ = build_trip_deals_and_offers(profile, baggage_rules, windows, quotes)
+    return deals

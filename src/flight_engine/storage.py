@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import re
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from flight_engine.config import ProfileConfig
-from flight_engine.models import DailyRunReport, RunStore
+from flight_engine.models import DailyRunReport, FullOffer, RunStore
 
 logger = logging.getLogger(__name__)
+
+_HISTORY_FILE_RE = re.compile(r"^(?:full-)?(\d{4}-\d{2}-\d{2})\.json$")
+
+
+class HistoryIntegrityError(RuntimeError):
+    """Raised if a run attempts to overwrite or delete earlier-day history data."""
 
 # shortcut: flat JSON files committed to Git (Option B) for a single personal user;
 # upgrade to SQLite/Postgres only if querying multi-year analytics across multiple users.
@@ -37,6 +46,57 @@ def _atomic_write_json(path: Path, payload: object) -> None:
     os.replace(tmp, path)
 
 
+def _parse_history_file_date(path: Path) -> date | None:
+    m = _HISTORY_FILE_RE.match(path.name)
+    if not m:
+        return None
+    try:
+        return date.fromisoformat(m.group(1))
+    except ValueError:
+        return None
+
+
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _snapshot_earlier_history(history_dir: Path, run_date: date) -> dict[Path, str]:
+    """Snapshot SHA-256 digests of all history files from dates strictly before run_date."""
+    if not history_dir.exists():
+        return {}
+    snapshot: dict[Path, str] = {}
+    for entry in history_dir.iterdir():
+        if not entry.is_file():
+            continue
+        file_date = _parse_history_file_date(entry)
+        if file_date is not None and file_date < run_date:
+            snapshot[entry] = _sha256_file(entry)
+    return snapshot
+
+
+def _latest_history_date(history_dir: Path) -> date | None:
+    if not history_dir.exists():
+        return None
+    latest: date | None = None
+    for entry in history_dir.iterdir():
+        if not entry.is_file():
+            continue
+        file_date = _parse_history_file_date(entry)
+        if file_date is not None and (latest is None or file_date > latest):
+            latest = file_date
+    return latest
+
+
+def _verify_earlier_history_intact(snapshot: dict[Path, str]) -> None:
+    """Assert that no earlier-day history file was deleted or modified."""
+    for path, expected_digest in snapshot.items():
+        if not path.exists():
+            raise HistoryIntegrityError(f"Earlier-day history file was deleted: {path}")
+        if _sha256_file(path) != expected_digest:
+            raise HistoryIntegrityError(f"Earlier-day history file was modified: {path}")
+
+
 class NullRunStore:
     """Option A pure stateless store (no files written or read)."""
 
@@ -47,9 +107,13 @@ class NullRunStore:
         return {}
 
     def save_run(
-        self, report: DailyRunReport, dead_weekday_dates: dict[str, dict[int, date]]
+        self,
+        report: DailyRunReport,
+        dead_weekday_dates: dict[str, dict[int, date]],
+        *,
+        full_offers: Sequence[FullOffer] | None = None,
     ) -> None:
-        del report, dead_weekday_dates
+        del report, dead_weekday_dates, full_offers
 
 
 class JsonRunStore:
@@ -95,8 +159,30 @@ class JsonRunStore:
             return {}
 
     def save_run(
-        self, report: DailyRunReport, dead_weekday_dates: dict[str, dict[int, date]]
+        self,
+        report: DailyRunReport,
+        dead_weekday_dates: dict[str, dict[int, date]],
+        *,
+        full_offers: Sequence[FullOffer] | None = None,
     ) -> None:
+        now_day = self._today or date.today()
+        history_path = self._history_dir / f"{report.run_date.isoformat()}.json"
+        full_path = self._history_dir / f"full-{report.run_date.isoformat()}.json"
+
+        latest_existing = _latest_history_date(self._history_dir)
+        is_earlier_day = report.run_date < now_day or (
+            latest_existing is not None and report.run_date < latest_existing
+        )
+        if is_earlier_day:
+            targets = [history_path] + ([full_path] if full_offers is not None else [])
+            for target in targets:
+                if target.exists():
+                    raise HistoryIntegrityError(
+                        f"Refusing to overwrite existing earlier-day history file: {target}"
+                    )
+
+        earlier_snapshot = _snapshot_earlier_history(self._history_dir, report.run_date)
+
         serialized = {
             airport: {str(wd): cached_on.isoformat() for wd, cached_on in sorted(wd_map.items())}
             for airport, wd_map in sorted(dead_weekday_dates.items())
@@ -109,9 +195,20 @@ class JsonRunStore:
             "dead_weekday_dates": serialized,
         }
         _atomic_write_json(self._cache_path, cache_payload)
-
-        history_path = self._history_dir / f"{report.run_date.isoformat()}.json"
         _atomic_write_json(history_path, asdict(report))
+
+        if full_offers is not None:
+            full_payload = {
+                "run_date": report.run_date.isoformat(),
+                "profile_name": report.profile_name,
+                "origin": report.origin,
+                "currency": report.currency,
+                "offer_count": len(full_offers),
+                "offers": [asdict(offer) for offer in full_offers],
+            }
+            _atomic_write_json(full_path, full_payload)
+
+        _verify_earlier_history_intact(earlier_snapshot)
 
 
 def build_run_store(profile: ProfileConfig) -> RunStore:

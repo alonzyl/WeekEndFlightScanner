@@ -42,7 +42,7 @@ python3.12 -m venv .venv
 > caffeinate -i .venv/bin/flight-engine run --config config/tlv_europe.toml --max-weekends 2 --no-telegram
 > ```
 
-Reports are written to `reports/YYYY-MM-DD.md`. Uncapped runs with `save_history = true` also save `data/routes_cache.json` and `data/history/YYYY-MM-DD.json`.
+Reports are written to `reports/YYYY-MM-DD.md`. Uncapped runs with `save_history = true` also save `data/routes_cache.json`, `data/history/YYYY-MM-DD.json` (top deals), and `data/history/full-YYYY-MM-DD.json` (every offer found).
 
 ---
 
@@ -92,14 +92,16 @@ All fields are strictly validated by Pydantic (`extra="forbid"`—misspelled key
 | `tolerance_minutes` | `120` | Flexibility around pattern departure/arrival boundaries (`0..360` min). |
 | `price_weight` / `time_weight` | `0.55` / `0.45` | Ranking balance between lower price and more usable hours at the destination. |
 | `top_deals_limit` | `25` | Maximum deals included in reports (`1..100`). |
-| `max_deals_per_destination` | `2` | Maximum deals per destination metro in the top list (`1..20`, or omit/`null` for unlimited) so reports show a wider variety of cities. |
+| `max_deals_per_destination` | `2` | Maximum deals per destination metro in the top list (`1..20`, or `0` for unlimited) so reports show a wider variety of cities. |
+| `max_deals_per_weekend` | `3` | Maximum cheapest deals kept per weekend in chronological order (`1..20`, or `0` for global ranking) so near dates are not crowded out by cheap far-off ones. |
+| `[[blackout_dates]]` | `start = "2027-01-14"`, `end = "2027-01-24"` | Optional list of inclusive date ranges (`start <= end`); any trip overlapping a blackout range is excluded. |
 
 ### Storage Mode (Option B vs Option A) & Fetcher
 | Key | Example | Description |
 |---|---|---|
 | `fetcher` | `"google"` | Default Phase-2 fetcher (`"google"`, `"kiwi"`, or `"both"`). Can be overridden via `--fetcher`. |
 | `save_history` | `true` | `true` = **Option B** (atomic JSON files in `data/`); `false` = **Option A** (pure stateless no-op). |
-| `data_dir` | `"data"` | Directory for `routes_cache.json` and `history/YYYY-MM-DD.json`. |
+| `data_dir` | `"data"` | Directory for `routes_cache.json`, `history/YYYY-MM-DD.json`, and `history/full-YYYY-MM-DD.json`. |
 | `report_dir` | `"reports"` | Directory for daily `YYYY-MM-DD.md` reports. |
 | `negative_cache_days` | `7` | Days before an empty `(airport, weekday)` cache entry expires and is re-checked (`1..30`). |
 
@@ -144,7 +146,7 @@ In your GitHub repo: **Settings → Secrets and variables → Actions → New re
 
 ### 3. Automatic & Manual Runs
 The workflow in `.github/workflows/daily_flights.yml`:
-- Runs automatically every day at **`04:00 UTC`** (`06:00 IST` / `07:00 IDT`) using **`--fetcher kiwi`** (Google Flights blocks GitHub Actions' Azure datacenter IPs, whereas Kiwi runs the full 5-month European scan in explicit 5-airport batches with narrowed hour windows and auto-split on Kiwi's 50-result cap in ~15–25 minutes, and still attaches direct Google Flights booking links).
+- Runs automatically every day at **`03:17 UTC`** (`05:17 IST` / `06:17 IDT`, cron `17 3 * * *`) using **`--fetcher kiwi`** (Google Flights blocks GitHub Actions' Azure datacenter IPs, whereas Kiwi runs the full 5-month European scan in explicit 5-airport batches with narrowed hour windows and auto-split on Kiwi's 50-result cap in ~15–25 minutes, and still attaches direct Google Flights booking links).
 - Can be triggered manually anytime under **Actions → Daily Flight Discovery → Run workflow** (enter a positive integer in `max_weekends` for a quick test, or leave blank for the full 5-month run).
 - Commits `data/` back to the repo on uncapped runs (Option B) and uploads `reports/*.md` as a 14-day workflow artifact.
 

@@ -11,8 +11,16 @@ import pytest
 
 from flight_engine.calendar_tasks import generate_pattern_windows
 from flight_engine.cli import _derive_dead_weekday_dates, run_engine
-from flight_engine.config import load_baggage_rules, load_profile
-from flight_engine.models import DailyRunReport, FlightLeg, Quote, SearchTask, TaskAudit, TripDeal
+from flight_engine.config import BlackoutDateRange, load_baggage_rules, load_profile
+from flight_engine.models import (
+    DailyRunReport,
+    FlightLeg,
+    FullOffer,
+    Quote,
+    SearchTask,
+    TaskAudit,
+    TripDeal,
+)
 from flight_engine.notify import (
     FileAndConsoleNotifier,
     TelegramNotifier,
@@ -20,8 +28,13 @@ from flight_engine.notify import (
     render_markdown_report,
     render_telegram_messages,
 )
-from flight_engine.storage import JsonRunStore, NullRunStore, build_run_store
-from flight_engine.trips import build_trip_deals
+from flight_engine.storage import (
+    HistoryIntegrityError,
+    JsonRunStore,
+    NullRunStore,
+    build_run_store,
+)
+from flight_engine.trips import build_trip_deals, build_trip_deals_and_offers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -269,7 +282,7 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
 
 def test_build_trip_deals_caps_per_destination_metro():
     profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
-        update={"max_deals_per_destination": 2, "top_deals_limit": 10}
+        update={"max_deals_per_destination": 2, "top_deals_limit": 10, "blackout_dates": []}
     )
     rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
     windows = generate_pattern_windows(profile, date(2027, 1, 4), max_weekends=3)
@@ -362,3 +375,469 @@ def test_build_trip_deals_caps_per_destination_metro():
     # Setting max_deals_per_destination=None disables the cap.
     uncapped = profile.model_copy(update={"max_deals_per_destination": None})
     assert len(build_trip_deals(uncapped, rules, windows, quotes)) == 4
+
+
+def test_per_weekend_ranking_prevents_far_off_crowding_and_persists_all_offers(tmp_path: Path):
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={
+            "max_deals_per_weekend": 3,
+            "max_deals_per_destination": None,
+            "top_deals_limit": 4,
+            "blackout_dates": [],
+        }
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    near_thu = date(2027, 2, 4)
+    far_thu = date(2027, 3, 4)
+    windows = [
+        *generate_pattern_windows(profile, near_thu, max_weekends=1),
+        *generate_pattern_windows(profile, far_thu, max_weekends=1),
+    ]
+
+    # Near weekend: 4 pricier destinations ($200, $220, $240, $260)
+    # Far weekend: 4 much cheaper destinations ($80, $90, $100, $110)
+    quotes: list[Quote] = []
+    near_specs = [("ATH", 100.0), ("SOF", 110.0), ("BUD", 120.0), ("PRG", 130.0)]
+    far_specs = [("ATH", 40.0), ("SOF", 45.0), ("BUD", 50.0), ("PRG", 55.0)]
+    for day, specs in ((near_thu, near_specs), (far_thu, far_specs)):
+        sat = day + timedelta(days=2)
+        for idx, (dest, leg_price) in enumerate(specs):
+            quotes.append(
+                Quote(
+                    "outbound",
+                    leg_price,
+                    "USD",
+                    (
+                        _leg(
+                            "W6",
+                            f"1{idx}",
+                            "TLV",
+                            dest,
+                            datetime(day.year, day.month, day.day, 21, 0),
+                            datetime(day.year, day.month, day.day, 23, 30),
+                        ),
+                    ),
+                    "kiwi_graphql",
+                    booking_url=f"https://example.com/out/{dest}/{day.isoformat()}",
+                )
+            )
+            quotes.append(
+                Quote(
+                    "return",
+                    leg_price,
+                    "USD",
+                    (
+                        _leg(
+                            "W6",
+                            f"2{idx}",
+                            dest,
+                            "TLV",
+                            datetime(sat.year, sat.month, sat.day, 20, 0),
+                            datetime(sat.year, sat.month, sat.day, 23, 0),
+                        ),
+                    ),
+                    "kiwi_graphql",
+                    booking_url=f"https://example.com/ret/{dest}/{sat.isoformat()}",
+                )
+            )
+
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, quotes)
+
+    # All 8 offers are returned in all_offers (not truncated by top_deals_limit=4).
+    assert len(all_offers) == 8
+    # Top deals keep 3 cheapest from near weekend first, then 1 from far (top_deals_limit=4).
+    assert len(deals) == 4
+    assert [d.outbound.departure_local.date() for d in deals] == [
+        near_thu,
+        near_thu,
+        near_thu,
+        far_thu,
+    ]
+    assert [d.total_price for d in deals] == [200.0, 220.0, 240.0, 80.0]
+
+    # Raising top_deals_limit to 10 keeps 3 cheapest from near + 3 cheapest from far = 6.
+    deals_10, offers_10 = build_trip_deals_and_offers(
+        profile.model_copy(update={"top_deals_limit": 10}), rules, windows, quotes
+    )
+    assert len(offers_10) == 8
+    assert len(deals_10) == 6
+    assert [d.total_price for d in deals_10] == [200.0, 220.0, 240.0, 80.0, 90.0, 100.0]
+
+    # Persist both files and verify full-YYYY-MM-DD.json fields + unchanged YYYY-MM-DD.json schema.
+    run_day = date(2026, 12, 6)
+    store = JsonRunStore(tmp_path, today=run_day)
+    report = DailyRunReport(
+        run_date=run_day,
+        profile_name=profile.name,
+        origin="TLV",
+        currency="USD",
+        discovered_airports=("ATH", "BUD", "PRG", "SOF"),
+        iaa_physical_only_airports=(),
+        deals=tuple(deals),
+        audits=(),
+        source_counts={"kiwi_graphql": 4},
+    )
+    store.save_run(report, {}, full_offers=all_offers)
+
+    top_path = tmp_path / "history" / "2026-12-06.json"
+    full_path = tmp_path / "history" / "full-2026-12-06.json"
+    assert top_path.exists()
+    assert full_path.exists()
+
+    top_data = json.loads(top_path.read_text(encoding="utf-8"))
+    assert set(top_data.keys()) == {
+        "run_date",
+        "profile_name",
+        "origin",
+        "currency",
+        "discovered_airports",
+        "iaa_physical_only_airports",
+        "deals",
+        "audits",
+        "source_counts",
+    }
+    assert len(top_data["deals"]) == 4
+
+    full_data = json.loads(full_path.read_text(encoding="utf-8"))
+    assert full_data["offer_count"] == 8
+    assert len(full_data["offers"]) == 8
+    sample = full_data["offers"][0]
+    assert sample["outbound_date"] == "2027-02-04"
+    assert sample["return_date"] == "2027-02-06"
+    assert sample["destination"] == "ATH"
+    assert sample["price"] == 200.0
+    assert sample["airline"] == "W6"
+    assert sample["outbound_departure"] == "2027-02-04T21:00:00"
+    assert sample["outbound_arrival"] == "2027-02-04T23:30:00"
+    assert sample["return_departure"] == "2027-02-06T20:00:00"
+    assert sample["return_arrival"] == "2027-02-06T23:00:00"
+    assert sample["nonstop"] is True
+    assert sample["booking_links"] == {
+        "outbound": "https://example.com/out/ATH/2027-02-04",
+        "return": "https://example.com/ret/ATH/2027-02-06",
+    }
+
+
+def test_blackout_dates_drop_overlapping_deals_including_post_midnight_arrival():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={
+            "blackout_dates": [
+                BlackoutDateRange(start=date(2027, 1, 14), end=date(2027, 1, 24)),
+                BlackoutDateRange(start=date(2027, 1, 10), end=date(2027, 1, 10)),
+            ]
+        }
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    # Pass windows built without blackouts to verify trips.py itself enforces overlap checks.
+    unfiltered_windows = generate_pattern_windows(
+        profile.model_copy(update={"blackout_dates": []}),
+        date(2027, 1, 4),
+        max_weekends=4,
+    )
+
+    quotes = [
+        # Jan 7 -> Jan 10 01:30 arrival (post-midnight return overlaps single-day blackout Jan 10)
+        Quote(
+            "outbound",
+            70.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "1", "TLV", "ATH",
+                    datetime(2027, 1, 7, 21, 0), datetime(2027, 1, 7, 23, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            70.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "2", "ATH", "TLV",
+                    datetime(2027, 1, 9, 23, 30), datetime(2027, 1, 10, 1, 30),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        # Jan 14 -> Jan 16 (inside 2027-01-14..2027-01-24 blackout)
+        Quote(
+            "outbound",
+            60.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "3", "TLV", "ATH",
+                    datetime(2027, 1, 14, 21, 0), datetime(2027, 1, 14, 23, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            60.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "4", "ATH", "TLV",
+                    datetime(2027, 1, 16, 20, 0), datetime(2027, 1, 16, 22, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        # Jan 28 -> Jan 30 (outside all blackouts -> must survive)
+        Quote(
+            "outbound",
+            80.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "5", "TLV", "ATH",
+                    datetime(2027, 1, 28, 21, 0), datetime(2027, 1, 28, 23, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            80.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "6", "ATH", "TLV",
+                    datetime(2027, 1, 30, 20, 0), datetime(2027, 1, 30, 22, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+    ]
+
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, unfiltered_windows, quotes)
+    assert len(deals) == 1
+    assert len(all_offers) == 1
+    assert deals[0].outbound.departure_local.date() == date(2027, 1, 28)
+
+
+def test_storage_never_overwrites_or_deletes_earlier_day_history(tmp_path: Path):
+    day1 = date(2026, 12, 1)
+    day2 = date(2026, 12, 2)
+
+    def _report(d: date) -> DailyRunReport:
+        return DailyRunReport(
+            run_date=d,
+            profile_name="tlv-europe-weekends",
+            origin="TLV",
+            currency="USD",
+            discovered_airports=("ATH",),
+            iaa_physical_only_airports=(),
+            deals=(),
+            audits=(),
+            source_counts={"kiwi_graphql": 1},
+        )
+
+    offer = FullOffer(
+        outbound_date=date(2027, 2, 4),
+        return_date=date(2027, 2, 6),
+        destination="ATH",
+        destination_city="Athens",
+        destination_airports=("ATH",),
+        price=150.0,
+        currency="USD",
+        airline="W6",
+        outbound_airline="W6",
+        return_airline="W6",
+        outbound_flight_number="1",
+        return_flight_number="2",
+        outbound_departure=datetime(2027, 2, 4, 21, 0),
+        outbound_arrival=datetime(2027, 2, 4, 23, 15),
+        return_departure=datetime(2027, 2, 6, 20, 0),
+        return_arrival=datetime(2027, 2, 6, 22, 15),
+        nonstop=True,
+        booking_links={"outbound": "https://example.com/o", "return": "https://example.com/r"},
+        pattern_name="thu-eve-to-sat-night",
+        usable_hours=44.8,
+        score=0.75,
+    )
+
+    store_d1 = JsonRunStore(tmp_path, today=day1)
+    store_d1.save_run(_report(day1), {}, full_offers=[offer])
+
+    d1_top = tmp_path / "history" / "2026-12-01.json"
+    d1_full = tmp_path / "history" / "full-2026-12-01.json"
+    d1_top_bytes = d1_top.read_bytes()
+    d1_full_bytes = d1_full.read_bytes()
+
+    # Day 2 run succeeds and leaves Day 1 files completely intact.
+    store_d2 = JsonRunStore(tmp_path, today=day2)
+    store_d2.save_run(_report(day2), {}, full_offers=[offer])
+    assert d1_top.read_bytes() == d1_top_bytes
+    assert d1_full.read_bytes() == d1_full_bytes
+    assert (tmp_path / "history" / "2026-12-02.json").exists()
+    assert (tmp_path / "history" / "full-2026-12-02.json").exists()
+
+    # Same-day re-run on Day 2 is allowed while Day 1 remains untouched.
+    store_d2.save_run(_report(day2), {}, full_offers=[])
+    assert d1_top.read_bytes() == d1_top_bytes
+    assert d1_full.read_bytes() == d1_full_bytes
+
+    # Attempting to overwrite Day 1 from Day 2 MUST fail loudly and leave Day 1 untouched.
+    with pytest.raises(HistoryIntegrityError, match="Refusing to overwrite"):
+        store_d2.save_run(_report(day1), {}, full_offers=[])
+    assert d1_top.read_bytes() == d1_top_bytes
+    assert d1_full.read_bytes() == d1_full_bytes
+
+    # Even if today == day1, day2 already exists on disk -> still refuses to overwrite day1.
+    with pytest.raises(HistoryIntegrityError, match="Refusing to overwrite"):
+        store_d1.save_run(_report(day1), {}, full_offers=[])
+    assert d1_top.read_bytes() == d1_top_bytes
+
+    # Calling save_run without full_offers creates YYYY-MM-DD.json only, not full-YYYY-MM-DD.json.
+    day3 = date(2026, 12, 3)
+    JsonRunStore(tmp_path, today=day3).save_run(_report(day3), {})
+    assert (tmp_path / "history" / "2026-12-03.json").exists()
+    assert not (tmp_path / "history" / "full-2026-12-03.json").exists()
+
+
+def test_multileg_mixed_airline_full_offer_and_global_fallback_ranking():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={
+            "max_stops": 1,
+            "max_deals_per_weekend": 0,  # Normalized to None -> global ranking fallback
+            "max_deals_per_destination": None,
+            "blackout_dates": [],
+        }
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    windows = generate_pattern_windows(profile, date(2027, 2, 4), max_weekends=1)
+
+    # 2-leg outbound (TLV -> VIE -> LHR) + 1-leg mixed-airline return from LGW (metro LON)
+    out_q = Quote(
+        "outbound",
+        90.0,
+        "USD",
+        (
+            _leg(
+                "OS", "858", "TLV", "VIE",
+                datetime(2027, 2, 4, 20, 30), datetime(2027, 2, 4, 23, 20),
+            ),
+            _leg(
+                "OS", "451", "VIE", "LHR",
+                datetime(2027, 2, 5, 0, 30), datetime(2027, 2, 5, 2, 0),
+            ),
+        ),
+        "kiwi_graphql",
+        booking_url="https://example.com/out-lon",
+    )
+    ret_q = Quote(
+        "return",
+        80.0,
+        "USD",
+        (
+            _leg(
+                "U2", "2083", "LGW", "TLV",
+                datetime(2027, 2, 6, 19, 0), datetime(2027, 2, 7, 1, 50),
+            ),
+        ),
+        "kiwi_graphql",
+        booking_url="https://example.com/ret-lon",
+    )
+
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, [out_q, ret_q])
+    assert len(deals) == 1
+    assert len(all_offers) == 1
+    offer = all_offers[0]
+    assert offer.nonstop is False
+    assert offer.destination == "LHR"  # Final destination, NOT layover VIE
+    assert offer.destination_city == "London"
+    assert offer.destination_airports == ("LGW", "LHR")
+    assert offer.airline == "OS/U2"
+    assert offer.outbound_airline == "OS"
+    assert offer.return_airline == "U2"
+    assert offer.outbound_arrival == datetime(2027, 2, 5, 2, 0)
+    assert offer.return_arrival == datetime(2027, 2, 7, 1, 50)
+    assert offer.booking_links == {
+        "outbound": "https://example.com/out-lon",
+        "return": "https://example.com/ret-lon",
+    }
+
+
+def test_per_weekend_prefers_distinct_metros_before_repeating_same_city():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={
+            "max_deals_per_weekend": 2,
+            "max_deals_per_destination": 2,
+            "top_deals_limit": 10,
+            "blackout_dates": [],
+        }
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    windows = generate_pattern_windows(profile, date(2027, 2, 4), max_weekends=1)
+
+    # Two cheaper Athens patterns (Thu->Sat $100, Thu->Sun $110) + one Sofia ($140).
+    # Pass 1 should pick Athens ($100) + Sofia ($140) for distinct cities on the weekend.
+    quotes = [
+        Quote(
+            "outbound",
+            50.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "1", "TLV", "ATH",
+                    datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            50.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "2", "ATH", "TLV",
+                    datetime(2027, 2, 6, 20, 0), datetime(2027, 2, 6, 22, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            60.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "3", "ATH", "TLV",
+                    datetime(2027, 2, 7, 20, 0), datetime(2027, 2, 7, 22, 15),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "outbound",
+            70.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "4", "TLV", "SOF",
+                    datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 30),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+        Quote(
+            "return",
+            70.0,
+            "USD",
+            (
+                _leg(
+                    "W6", "5", "SOF", "TLV",
+                    datetime(2027, 2, 6, 20, 0), datetime(2027, 2, 6, 22, 30),
+                ),
+            ),
+            "kiwi_graphql",
+        ),
+    ]
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, quotes)
+    assert len(all_offers) == 3
+    assert [d.destination_city for d in deals] == ["Athens", "Sofia"]

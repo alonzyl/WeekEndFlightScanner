@@ -6,9 +6,14 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from flight_engine.calendar_tasks import build_search_tasks, generate_pattern_windows
+from flight_engine.calendar_tasks import (
+    build_search_tasks,
+    generate_pattern_windows,
+    weekend_key_for_return,
+)
 from flight_engine.config import (
     BaggageRulesConfig,
+    BlackoutDateRange,
     ProfileConfig,
     TravelPattern,
     load_baggage_rules,
@@ -38,6 +43,10 @@ def test_load_tlv_profile_and_baggage_rules():
     assert profile.origin == "TLV"
     assert profile.currency == "USD"
     assert profile.max_budget == 350.0
+    assert profile.max_deals_per_weekend == 3
+    assert profile.blackout_dates == [
+        BlackoutDateRange(start=date(2027, 1, 14), end=date(2027, 1, 24))
+    ]
     assert len(profile.patterns) == 4
 
     rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
@@ -214,6 +223,51 @@ def test_post_midnight_return_disabled_and_morning_cap_and_no_same_city():
 
 def test_five_month_horizon_window_count():
     profile = load_profile(ROOT / "config" / "tlv_europe.toml")
-    windows = generate_pattern_windows(profile, start_date=date(2026, 12, 4))
+    no_blackouts = profile.model_copy(update={"blackout_dates": []})
+    windows_all = generate_pattern_windows(no_blackouts, start_date=date(2026, 12, 4))
     # ~21 weekends x 4 patterns = ~84 pattern occurrences
-    assert 78 <= len(windows) <= 92
+    assert 78 <= len(windows_all) <= 92
+
+    # With the default 2027-01-14..2027-01-24 blackout, overlapping windows are excluded.
+    windows_filtered = generate_pattern_windows(profile, start_date=date(2026, 12, 4))
+    assert len(windows_filtered) < len(windows_all)
+    assert all(
+        not (w.outbound_date <= date(2027, 1, 24) and date(2027, 1, 14) <= w.return_date)
+        for w in windows_filtered
+    )
+
+
+def test_blackout_date_range_validation_and_max_weekends():
+    with pytest.raises(ValidationError, match="blackout start"):
+        BlackoutDateRange(start=date(2027, 1, 24), end=date(2027, 1, 14))
+
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    # Starting Jan 11, 2027: weekends Jan 14-17 and Jan 21-24 are blacked out,
+    # so max_weekends=1 must skip both and pick Jan 28-31.
+    windows = generate_pattern_windows(profile, start_date=date(2027, 1, 11), max_weekends=1)
+    assert windows
+    assert all(w.outbound_date >= date(2027, 1, 27) for w in windows)
+
+    # Exact inclusive boundary checks on BlackoutDateRange.overlaps
+    b = BlackoutDateRange(start=date(2027, 1, 14), end=date(2027, 1, 24))
+    assert b.overlaps(date(2027, 1, 12), date(2027, 1, 14)) is True  # trip_end == start
+    assert b.overlaps(date(2027, 1, 24), date(2027, 1, 26)) is True  # trip_start == end
+    assert b.overlaps(date(2027, 1, 11), date(2027, 1, 13)) is False  # day before start
+    assert b.overlaps(date(2027, 1, 25), date(2027, 1, 27)) is False  # day after end
+
+    # 0 disables max_deals_per_weekend and max_deals_per_destination in TOML-friendly way.
+    unlimited = ProfileConfig(
+        name="u",
+        origin="TLV",
+        max_deals_per_weekend=0,
+        max_deals_per_destination=0,
+        patterns=[_minimal_pattern()],
+    )
+    assert unlimited.max_deals_per_weekend is None
+    assert unlimited.max_deals_per_destination is None
+
+    # Monday return shares the same weekend key as Sat/Sun of that weekend.
+    sat_key = weekend_key_for_return(date(2027, 1, 9))
+    sun_key = weekend_key_for_return(date(2027, 1, 10))
+    mon_key = weekend_key_for_return(date(2027, 1, 11))
+    assert sat_key == sun_key == mon_key
