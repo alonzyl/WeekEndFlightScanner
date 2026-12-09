@@ -527,6 +527,7 @@ def test_per_weekend_ranking_prevents_far_off_crowding_and_persists_all_offers(t
         "audits",
         "source_counts",
         "coverage",
+        "source_errors",
     }
     assert len(top_data["deals"]) == 4
 
@@ -1020,3 +1021,59 @@ def test_round_trip_quote_beats_expensive_one_way_sum_and_tie_breaks_equal_price
         "Outbound",
         "Return",
     ]
+
+
+def _report_with_source_errors() -> DailyRunReport:
+    return DailyRunReport(
+        run_date=date(2026, 12, 10),
+        profile_name="p",
+        origin="TLV",
+        currency="USD",
+        discovered_airports=("ATH",),
+        iaa_physical_only_airports=(),
+        deals=(),
+        audits=(),
+        source_counts={"kiwi_graphql": 1, "iaa_gov": 0},
+        source_errors={"iaa_gov": "RuntimeError: network down"},
+    )
+
+
+def test_source_errors_saved_in_history_json_and_markdown(tmp_path: Path):
+    store = JsonRunStore(tmp_path, today=date(2026, 12, 10))
+    report = _report_with_source_errors()
+    store.save_run(report, {})
+    saved = json.loads((tmp_path / "history" / "2026-12-10.json").read_text(encoding="utf-8"))
+    assert saved["source_errors"] == {"iaa_gov": "RuntimeError: network down"}
+    assert "RuntimeError: network down" in render_markdown_report(report)
+
+
+@pytest.mark.asyncio
+async def test_run_engine_propagates_failing_source_into_source_errors(monkeypatch):
+    import flight_engine.cli as cli_mod
+    from flight_engine.models import RouteHint
+    from flight_engine.sources import discover_all_routes
+
+    class _OkSource:
+        name = "kiwi_graphql"
+
+        async def discover(self, origin: str, horizon_days: int):
+            return [RouteHint("ATH", "kiwi_graphql")]
+
+    class _FailingSource:
+        name = "iaa_gov"
+
+        async def discover(self, origin: str, horizon_days: int):
+            raise RuntimeError("network down")
+
+    async def fake_discover(profile, cached_airports=None):
+        return await discover_all_routes(profile, sources=[_OkSource(), _FailingSource()])
+
+    monkeypatch.setattr(cli_mod, "discover_all_routes", fake_discover)
+    report = await run_engine(
+        ROOT / "config" / "tlv_europe.toml",
+        ROOT / "config" / "baggage_rules.toml",
+        dry_run=True,
+        send_telegram=False,
+    )
+    assert report.source_counts["iaa_gov"] == 0
+    assert report.source_errors == {"iaa_gov": "RuntimeError: network down"}
