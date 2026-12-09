@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 
 import httpx
 
@@ -68,6 +69,95 @@ query SearchOneWayItinerariesQuery(
   }
 }
 """
+
+
+_RETURN_PRICING_QUERY = """
+query SearchReturnItinerariesQuery(
+  $search: SearchReturnInput
+  $filter: ItinerariesFilterInput
+  $options: ItinerariesOptionsInput
+) {
+  returnItineraries(search: $search, filter: $filter, options: $options) {
+    __typename
+    ... on AppError {
+      error: message
+    }
+    ... on Itineraries {
+      itineraries {
+        ... on ItineraryReturn {
+          price { amount formattedValue }
+          outbound {
+            duration
+            sectorSegments {
+              segment {
+                code
+                source { localTime station { code } }
+                destination { localTime station { code } }
+                carrier { code name }
+              }
+            }
+          }
+          inbound {
+            duration
+            sectorSegments {
+              segment {
+                code
+                source { localTime station { code } }
+                destination { localTime station { code } }
+                carrier { code name }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def _parse_kiwi_sector(sector: object, max_stops: int) -> tuple[FlightLeg, ...] | None:
+    """Parse one Kiwi GraphQL sector object into FlightLegs, or None if invalid/too many stops."""
+    if not isinstance(sector, dict):
+        return None
+    segs = sector.get("sectorSegments") or []
+    if not segs or (len(segs) - 1) > max_stops:
+        return None
+    dur_sec = sector.get("duration") or 0
+    legs: list[FlightLeg] = []
+    for entry in segs:
+        seg = entry.get("segment") or {}
+        src_iata = str(
+            ((seg.get("source") or {}).get("station") or {}).get("code") or ""
+        ).strip().upper()
+        dst_iata = str(
+            ((seg.get("destination") or {}).get("station") or {}).get("code") or ""
+        ).strip().upper()
+        carrier = str((seg.get("carrier") or {}).get("code") or "").strip().upper()
+        carrier_name = str((seg.get("carrier") or {}).get("name") or carrier).strip()
+        fno = str(seg.get("code") or "").strip()
+        dep_raw = str((seg.get("source") or {}).get("localTime") or "").strip()
+        arr_raw = str((seg.get("destination") or {}).get("localTime") or "").strip()
+        if not (src_iata and dst_iata and carrier and fno and dep_raw and arr_raw):
+            return None
+        try:
+            dep_dt = datetime.fromisoformat(dep_raw)
+            arr_dt = datetime.fromisoformat(arr_raw)
+        except ValueError:
+            return None
+        legs.append(
+            FlightLeg(
+                carrier=carrier,
+                carrier_name=carrier_name,
+                flight_number=fno,
+                origin=src_iata,
+                destination=dst_iata,
+                departure_local=dep_dt,
+                arrival_local=arr_dt,
+                duration_minutes=int(dur_sec) // 60 if len(segs) == 1 else 0,
+            )
+        )
+    return tuple(legs) if legs else None
 
 
 def build_kiwi_destination_ids(profile: ProfileConfig) -> list[str]:
@@ -218,19 +308,149 @@ def build_kiwi_batch_tasks(
     return tasks
 
 
-def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
-    """Split a truncated Kiwi SearchTask in half (by airport batch first, then by hour span)."""
-    if task.direction == "round_trip":
+def build_kiwi_round_trip_tasks(
+    profile: ProfileConfig,
+    windows: list[PatternWindow],
+    stage1_quotes: list[Quote],
+    *,
+    batch_size: int = _KIWI_DEFAULT_BATCH_SIZE,
+) -> list[SearchTask]:
+    """Build schedule-pruned Kiwi round-trip tasks for all airlines from Stage 1 quotes.
+
+    Only queries (airports, outbound_window, return_window) combinations where Stage 1
+    found both an outbound and a return flight fitting the configured window + tolerance
+    (regardless of one-way price or airline), batched into small airport groups.
+    """
+    if batch_size < 1:
+        raise ValueError("batch_size must be >= 1")
+
+    metro_map: dict[str, str] = {}
+    if profile.allow_same_city_airports:
+        for metro, members in profile.metro_groups.items():
+            for code in members:
+                metro_map[code.strip().upper()] = metro.strip().upper()
+
+    out_by_metro: dict[str, list[tuple[str, datetime]]] = {}
+    ret_by_metro: dict[str, list[tuple[str, datetime, datetime]]] = {}
+    for q in stage1_quotes:
+        if q.currency.upper() != profile.currency.upper() or not q.legs or q.price <= 0:
+            continue
+        if q.direction == "outbound":
+            dest = q.legs[-1].destination.strip().upper()
+            if dest == profile.origin:
+                continue
+            metro = metro_map.get(dest, dest)
+            out_by_metro.setdefault(metro, []).append((dest, q.legs[0].departure_local))
+        elif q.direction == "return":
+            orig = q.legs[0].origin.strip().upper()
+            if orig == profile.origin:
+                continue
+            metro = metro_map.get(orig, orig)
+            ret_by_metro.setdefault(metro, []).append(
+                (orig, q.legs[0].departure_local, q.legs[-1].arrival_local)
+            )
+
+    active_metros = sorted(set(out_by_metro) & set(ret_by_metro))
+    if not active_metros:
         return []
 
-    remote = task.destinations if task.direction == "outbound" else task.origins
+    tol = timedelta(minutes=profile.tolerance_minutes)
+    grouped: dict[tuple[datetime, datetime, datetime, datetime, date, date], set[str]] = {}
+
+    for win in windows:
+        if any(b.overlaps(win.outbound_date, win.return_date) for b in profile.blackout_dates):
+            continue
+        pat = win.pattern
+        out_start = (
+            datetime.combine(win.outbound_date, dt_time(0, 0))
+            + timedelta(minutes=clock_to_minutes(pat.outbound_after))
+            - tol
+        )
+        out_end = (
+            datetime.combine(win.outbound_date, dt_time(0, 0))
+            + timedelta(minutes=clock_to_minutes(pat.outbound_before))
+            + tol
+        )
+        ret_start = (
+            datetime.combine(win.return_date, dt_time(0, 0))
+            + timedelta(minutes=clock_to_minutes(pat.return_depart_after))
+            - tol
+        )
+        ret_end = (
+            datetime.combine(win.return_date + timedelta(days=1), dt_time(0, 0))
+            + timedelta(minutes=clock_to_minutes(pat.return_arrive_before_next_day))
+            + tol
+        )
+
+        key = (out_start, out_end, ret_start, ret_end, win.outbound_date, win.return_date)
+        for metro in active_metros:
+            matching_out_airports = {
+                dest for dest, dep_dt in out_by_metro[metro] if out_start <= dep_dt <= out_end
+            }
+            if not matching_out_airports:
+                continue
+            matching_ret_airports = {
+                orig
+                for orig, dep_dt, arr_dt in ret_by_metro[metro]
+                if dep_dt >= ret_start and arr_dt <= ret_end
+            }
+            if not matching_ret_airports:
+                continue
+            if not profile.allow_same_city_airports:
+                both = matching_out_airports & matching_ret_airports
+                if not both:
+                    continue
+                airports_to_add = both
+            else:
+                airports_to_add = matching_out_airports | matching_ret_airports
+            grouped.setdefault(key, set()).update(airports_to_add)
+
+    tasks: list[SearchTask] = []
+    for key in sorted(grouped.keys(), key=lambda k: (k[4], k[5], k[0], k[2])):
+        out_start, out_end, ret_start, ret_end, out_day, ret_day = key
+        airports = sorted(grouped[key])
+        for batch_idx, start in enumerate(range(0, len(airports), batch_size)):
+            chunk = tuple(airports[start : start + batch_size])
+            tasks.append(
+                SearchTask(
+                    task_id=(
+                        f"kiwi:rt:{out_day.isoformat()}_{ret_day.isoformat()}"
+                        f":{out_start:%H%M}-{out_end:%H%M}"
+                        f"_{ret_start:%H%M}-{ret_end:%H%M}:b{batch_idx}"
+                    ),
+                    direction="round_trip",
+                    origins=(profile.origin,),
+                    destinations=chunk,
+                    departure_date=out_day,
+                    return_date=ret_day,
+                    earliest_dep_hour=None,
+                    latest_dep_hour=None,
+                    metro_code=",".join(chunk),
+                    currency=profile.currency,
+                    max_stops=profile.max_stops,
+                    adults=profile.adults,
+                    cabin=profile.cabin,
+                    outbound_window_start=out_start,
+                    outbound_window_end=out_end,
+                    return_window_start=ret_start,
+                    return_window_end=ret_end,
+                )
+            )
+    return tasks
+
+
+def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
+    """Split a truncated Kiwi SearchTask in half (by airport batch first, then by hour span)."""
+    remote = task.destinations if task.direction in ("outbound", "round_trip") else task.origins
     if len(remote) > 1:
         mid = len(remote) // 2
         halves = ((remote[:mid], "a"), (remote[mid:], "b"))
         subtasks: list[SearchTask] = []
         for sub_codes, suffix in halves:
-            origins = task.origins if task.direction == "outbound" else sub_codes
-            destinations = sub_codes if task.direction == "outbound" else task.destinations
+            origins = task.origins if task.direction in ("outbound", "round_trip") else sub_codes
+            destinations = (
+                sub_codes if task.direction in ("outbound", "round_trip") else task.destinations
+            )
             subtasks.append(
                 SearchTask(
                     task_id=f"{task.task_id}.{suffix}",
@@ -246,9 +466,110 @@ def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
                     max_stops=task.max_stops,
                     adults=task.adults,
                     cabin=task.cabin,
+                    outbound_window_start=task.outbound_window_start,
+                    outbound_window_end=task.outbound_window_end,
+                    return_window_start=task.return_window_start,
+                    return_window_end=task.return_window_end,
                 )
             )
         return subtasks
+
+    if task.direction == "round_trip":
+        if (
+            task.outbound_window_start is not None
+            and task.outbound_window_end is not None
+            and (task.outbound_window_end - task.outbound_window_start) >= timedelta(hours=2)
+        ):
+            span_sec = int((task.outbound_window_end - task.outbound_window_start).total_seconds())
+            mid_dt = task.outbound_window_start + timedelta(seconds=span_sec // 2)
+            return [
+                SearchTask(
+                    task_id=f"{task.task_id}.h0",
+                    direction="round_trip",
+                    origins=task.origins,
+                    destinations=task.destinations,
+                    departure_date=task.departure_date,
+                    return_date=task.return_date,
+                    earliest_dep_hour=task.earliest_dep_hour,
+                    latest_dep_hour=task.latest_dep_hour,
+                    metro_code=task.metro_code,
+                    currency=task.currency,
+                    max_stops=task.max_stops,
+                    adults=task.adults,
+                    cabin=task.cabin,
+                    outbound_window_start=task.outbound_window_start,
+                    outbound_window_end=mid_dt,
+                    return_window_start=task.return_window_start,
+                    return_window_end=task.return_window_end,
+                ),
+                SearchTask(
+                    task_id=f"{task.task_id}.h1",
+                    direction="round_trip",
+                    origins=task.origins,
+                    destinations=task.destinations,
+                    departure_date=task.departure_date,
+                    return_date=task.return_date,
+                    earliest_dep_hour=task.earliest_dep_hour,
+                    latest_dep_hour=task.latest_dep_hour,
+                    metro_code=task.metro_code,
+                    currency=task.currency,
+                    max_stops=task.max_stops,
+                    adults=task.adults,
+                    cabin=task.cabin,
+                    outbound_window_start=mid_dt + timedelta(seconds=1),
+                    outbound_window_end=task.outbound_window_end,
+                    return_window_start=task.return_window_start,
+                    return_window_end=task.return_window_end,
+                ),
+            ]
+        if (
+            task.return_window_start is not None
+            and task.return_window_end is not None
+            and (task.return_window_end - task.return_window_start) >= timedelta(hours=2)
+        ):
+            span_sec = int((task.return_window_end - task.return_window_start).total_seconds())
+            mid_dt = task.return_window_start + timedelta(seconds=span_sec // 2)
+            return [
+                SearchTask(
+                    task_id=f"{task.task_id}.r0",
+                    direction="round_trip",
+                    origins=task.origins,
+                    destinations=task.destinations,
+                    departure_date=task.departure_date,
+                    return_date=task.return_date,
+                    earliest_dep_hour=task.earliest_dep_hour,
+                    latest_dep_hour=task.latest_dep_hour,
+                    metro_code=task.metro_code,
+                    currency=task.currency,
+                    max_stops=task.max_stops,
+                    adults=task.adults,
+                    cabin=task.cabin,
+                    outbound_window_start=task.outbound_window_start,
+                    outbound_window_end=task.outbound_window_end,
+                    return_window_start=task.return_window_start,
+                    return_window_end=mid_dt,
+                ),
+                SearchTask(
+                    task_id=f"{task.task_id}.r1",
+                    direction="round_trip",
+                    origins=task.origins,
+                    destinations=task.destinations,
+                    departure_date=task.departure_date,
+                    return_date=task.return_date,
+                    earliest_dep_hour=task.earliest_dep_hour,
+                    latest_dep_hour=task.latest_dep_hour,
+                    metro_code=task.metro_code,
+                    currency=task.currency,
+                    max_stops=task.max_stops,
+                    adults=task.adults,
+                    cabin=task.cabin,
+                    outbound_window_start=task.outbound_window_start,
+                    outbound_window_end=task.outbound_window_end,
+                    return_window_start=mid_dt + timedelta(seconds=1),
+                    return_window_end=task.return_window_end,
+                ),
+            ]
+        return []
 
     lo_h = task.earliest_dep_hour if task.earliest_dep_hour is not None else 0
     hi_h = task.latest_dep_hour if task.latest_dep_hour is not None else 23
@@ -341,7 +662,10 @@ class KiwiQuoteFetcher:
 
     async def fetch(self, task: SearchTask) -> tuple[list[Quote], TaskAudit]:
         t0 = time.perf_counter()
-        remote_codes = task.destinations if task.direction == "outbound" else task.origins
+        is_rt = task.direction == "round_trip"
+        remote_codes = (
+            task.destinations if task.direction in ("outbound", "round_trip") else task.origins
+        )
         target = task.metro_code or ",".join(remote_codes) or "REGION"
         day_iso = task.departure_date.isoformat()
 
@@ -360,16 +684,64 @@ class KiwiQuoteFetcher:
         lo_h = max(0, min(23, task.earliest_dep_hour if task.earliest_dep_hour is not None else 0))
         hi_h = max(lo_h, min(23, task.latest_dep_hour if task.latest_dep_hour is not None else 23))
 
+        if is_rt:
+            if task.return_date is None and task.return_window_start is None:
+                return [], TaskAudit(
+                    task_id=task.task_id,
+                    direction=task.direction,
+                    target=target,
+                    departure_date=day_iso,
+                    status="error",
+                    detail="Kiwi round_trip task is missing return_date",
+                )
+            out_start_s = (
+                task.outbound_window_start.strftime("%Y-%m-%dT%H:%M:%S")
+                if task.outbound_window_start is not None
+                else f"{day_iso}T{lo_h:02d}:00:00"
+            )
+            out_end_s = (
+                task.outbound_window_end.strftime("%Y-%m-%dT%H:%M:%S")
+                if task.outbound_window_end is not None
+                else f"{day_iso}T{hi_h:02d}:59:59"
+            )
+            ret_iso = (
+                task.return_date.isoformat()
+                if task.return_date is not None
+                else task.return_window_start.date().isoformat()  # type: ignore[union-attr]
+            )
+            ret_start_s = (
+                task.return_window_start.strftime("%Y-%m-%dT%H:%M:%S")
+                if task.return_window_start is not None
+                else f"{ret_iso}T00:00:00"
+            )
+            ret_end_s = (
+                task.return_window_end.strftime("%Y-%m-%dT%H:%M:%S")
+                if task.return_window_end is not None
+                else f"{ret_iso}T23:59:59"
+            )
+            itinerary_input: dict[str, object] = {
+                "source": {"ids": src_ids},
+                "destination": {"ids": dst_ids},
+                "outboundDepartureDate": {"start": out_start_s, "end": out_end_s},
+                "inboundDepartureDate": {"start": ret_start_s, "end": ret_end_s},
+            }
+            query_str = _RETURN_PRICING_QUERY
+            root_field = "returnItineraries"
+        else:
+            itinerary_input = {
+                "source": {"ids": src_ids},
+                "destination": {"ids": dst_ids},
+                "outboundDepartureDate": {
+                    "start": f"{day_iso}T{lo_h:02d}:00:00",
+                    "end": f"{day_iso}T{hi_h:02d}:59:59",
+                },
+            }
+            query_str = _PRICING_QUERY
+            root_field = "onewayItineraries"
+
         variables = {
             "search": {
-                "itinerary": {
-                    "source": {"ids": src_ids},
-                    "destination": {"ids": dst_ids},
-                    "outboundDepartureDate": {
-                        "start": f"{day_iso}T{lo_h:02d}:00:00",
-                        "end": f"{day_iso}T{hi_h:02d}:59:59",
-                    },
-                },
+                "itinerary": itinerary_input,
                 "passengers": {"adults": task.adults, "children": 0, "infants": 0},
                 "cabinClass": {
                     "cabinClass": _CABIN_TO_KIWI.get(task.cabin, "ECONOMY"),
@@ -387,7 +759,7 @@ class KiwiQuoteFetcher:
 
         try:
             resp = await self._ensure_client().post(
-                KIWI_GRAPHQL_URL, json={"query": _PRICING_QUERY, "variables": variables}
+                KIWI_GRAPHQL_URL, json={"query": query_str, "variables": variables}
             )
         except Exception as exc:
             elapsed = round((time.perf_counter() - t0) * 1000, 1)
@@ -448,7 +820,7 @@ class KiwiQuoteFetcher:
                 detail=f"Kiwi GraphQL errors: {err_info}",
             )
 
-        block = (payload.get("data") or {}).get("onewayItineraries")
+        block = (payload.get("data") or {}).get(root_field)
         if not isinstance(block, dict):
             return [], TaskAudit(
                 task_id=task.task_id,
@@ -457,7 +829,7 @@ class KiwiQuoteFetcher:
                 departure_date=day_iso,
                 status="error",
                 elapsed_ms=elapsed,
-                detail="Kiwi returned null/invalid onewayItineraries",
+                detail=f"Kiwi returned null/invalid {root_field}",
             )
 
         typename = block.get("__typename")
@@ -503,53 +875,24 @@ class KiwiQuoteFetcher:
         for itin in itineraries:
             if not isinstance(itin, dict):
                 continue
-            segs = (itin.get("sector") or {}).get("sectorSegments") or []
-            if not segs or (len(segs) - 1) > task.max_stops:
-                continue
 
-            legs: list[FlightLeg] = []
-            valid = True
-            for entry in segs:
-                seg = entry.get("segment") or {}
-                src_iata = str(
-                    ((seg.get("source") or {}).get("station") or {}).get("code") or ""
-                ).strip().upper()
-                dst_iata = str(
-                    ((seg.get("destination") or {}).get("station") or {}).get("code") or ""
-                ).strip().upper()
-                carrier = str((seg.get("carrier") or {}).get("code") or "").strip().upper()
-                carrier_name = str(
-                    (seg.get("carrier") or {}).get("name") or carrier
-                ).strip()
-                fno = str(seg.get("code") or "").strip()
-                dep_raw = str((seg.get("source") or {}).get("localTime") or "").strip()
-                arr_raw = str((seg.get("destination") or {}).get("localTime") or "").strip()
-                if not (src_iata and dst_iata and carrier and fno and dep_raw and arr_raw):
-                    valid = False
-                    break
-                try:
-                    dep_dt = datetime.fromisoformat(dep_raw)
-                    arr_dt = datetime.fromisoformat(arr_raw)
-                except ValueError:
-                    valid = False
-                    break
-                dur_sec = (itin.get("sector") or {}).get("duration") or 0
-                legs.append(
-                    FlightLeg(
-                        carrier=carrier,
-                        carrier_name=carrier_name,
-                        flight_number=fno,
-                        origin=src_iata,
-                        destination=dst_iata,
-                        departure_local=dep_dt,
-                        arrival_local=arr_dt,
-                        duration_minutes=int(dur_sec) // 60 if len(segs) == 1 else 0,
-                    )
+            if is_rt:
+                legs_tuple = _parse_kiwi_sector(itin.get("outbound"), task.max_stops)
+                ret_legs_tuple = _parse_kiwi_sector(itin.get("inbound"), task.max_stops)
+                if not legs_tuple or not ret_legs_tuple:
+                    continue
+                remote = legs_tuple[-1].destination
+            else:
+                legs_tuple = _parse_kiwi_sector(itin.get("sector"), task.max_stops)
+                ret_legs_tuple = ()
+                if not legs_tuple:
+                    continue
+                remote = (
+                    legs_tuple[-1].destination
+                    if task.direction == "outbound"
+                    else legs_tuple[0].origin
                 )
-            if not valid or not legs:
-                continue
 
-            remote = legs[-1].destination if task.direction == "outbound" else legs[0].origin
             if not is_eligible_destination(remote, self._profile):
                 continue
 
@@ -571,10 +914,10 @@ class KiwiQuoteFetcher:
             if price <= 0:
                 continue
 
-            legs_tuple = tuple(legs)
             booking_url = build_booking_url(
                 legs_tuple,
-                is_one_way=True,
+                return_legs=ret_legs_tuple,
+                is_one_way=not is_rt,
                 adults=task.adults,
                 cabin=task.cabin,
                 currency=task.currency,
@@ -586,6 +929,7 @@ class KiwiQuoteFetcher:
                     price=price,
                     currency=task.currency.upper(),
                     legs=legs_tuple,
+                    return_legs=ret_legs_tuple,
                     source=self.name,
                     booking_url=booking_url,
                 )

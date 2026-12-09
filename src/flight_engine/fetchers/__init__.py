@@ -11,6 +11,7 @@ from flight_engine.fetchers.kiwi_graphql import (
     build_kiwi_batch_tasks,
     build_kiwi_date_tasks,
     build_kiwi_destination_ids,
+    build_kiwi_round_trip_tasks,
     split_kiwi_task,
 )
 
@@ -21,6 +22,7 @@ __all__ = [
     "build_kiwi_batch_tasks",
     "build_kiwi_date_tasks",
     "build_kiwi_destination_ids",
+    "build_kiwi_round_trip_tasks",
     "build_search_tfs",
     "parse_google_ssr_html",
     "split_kiwi_task",

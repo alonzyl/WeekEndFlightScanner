@@ -499,14 +499,20 @@ class GoogleSsrFetcher:
                 detail="missing ds:1 payload in SSR HTML",
             )
 
-        remote_codes = task.destinations if task.direction == "outbound" else task.origins
+        remote_codes = (
+            task.destinations if task.direction in ("outbound", "round_trip") else task.origins
+        )
         airport_counts: dict[str, int] = {
             c.strip().upper(): 0 for c in remote_codes if c.strip()
         }
         for q in quotes:
             if not q.legs:
                 continue
-            remote = q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
+            remote = (
+                q.legs[-1].destination
+                if q.direction in ("outbound", "round_trip")
+                else q.legs[0].origin
+            )
             remote_code = remote.strip().upper()
             airport_counts[remote_code] = airport_counts.get(remote_code, 0) + 1
 

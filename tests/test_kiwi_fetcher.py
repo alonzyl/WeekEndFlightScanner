@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import httpx
@@ -17,9 +17,10 @@ from flight_engine.fetchers.kiwi_graphql import (
     build_kiwi_batch_tasks,
     build_kiwi_date_tasks,
     build_kiwi_destination_ids,
+    build_kiwi_round_trip_tasks,
     split_kiwi_task,
 )
-from flight_engine.models import DailyRunReport, RouteHint, SearchTask, TaskAudit
+from flight_engine.models import DailyRunReport, FlightLeg, Quote, RouteHint, SearchTask, TaskAudit
 from flight_engine.notify import render_markdown_report, render_telegram_messages
 from flight_engine.queue_runner import run_search_queue
 
@@ -449,3 +450,199 @@ def test_truncated_audit_not_marked_dead_and_reported_in_coverage():
 
     tg = render_telegram_messages(report)
     assert any("truncated=1" in msg for msg in tg)
+
+
+def test_build_kiwi_round_trip_tasks_schedule_prunes_all_airlines_and_splits():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"blackout_dates": []}
+    )
+    windows = generate_pattern_windows(profile, date(2027, 2, 1), max_weekends=1)
+
+    def _q(
+        direction: str, carrier: str, orig: str, dest: str, dep: datetime, arr: datetime
+    ) -> Quote:
+        return Quote(
+            direction=direction,  # type: ignore[arg-type]
+            price=250.0,  # Over half of max_budget — still must be included in Stage 2!
+            currency="USD",
+            legs=(FlightLeg(carrier, carrier, "100", orig, dest, dep, arr, 150),),
+            source="kiwi_graphql",
+            booking_url="https://example.com/ow",
+        )
+
+    stage1 = [
+        # Legacy airline (LY) on Thu eve -> post-midnight Sun 00:55 return at ATH
+        _q(
+            "outbound", "LY", "TLV", "ATH",
+            datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 15),
+        ),
+        _q(
+            "return", "LY", "ATH", "TLV",
+            datetime(2027, 2, 7, 0, 55), datetime(2027, 2, 7, 2, 55),
+        ),
+        # Budget airline (W6) on Thu eve -> Sat eve at BUD (must NOT be excluded)
+        _q(
+            "outbound", "W6", "TLV", "BUD",
+            datetime(2027, 2, 4, 21, 30), datetime(2027, 2, 4, 23, 55),
+        ),
+        _q(
+            "return", "W6", "BUD", "TLV",
+            datetime(2027, 2, 6, 20, 0), datetime(2027, 2, 6, 23, 30),
+        ),
+        # Outbound-only airport (PRG) with no return -> pruned out!
+        _q(
+            "outbound", "QS", "TLV", "PRG",
+            datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 55),
+        ),
+    ]
+
+    rt_tasks = build_kiwi_round_trip_tasks(profile, windows, stage1, batch_size=5)
+    assert rt_tasks
+    # All tasks are round_trip, contain ATH & BUD, never PRG, and span across midnight cleanly.
+    all_dests = {code for t in rt_tasks for code in t.destinations}
+    assert all_dests == {"ATH", "BUD"}
+    thu_sat = [
+        t
+        for t in rt_tasks
+        if t.departure_date == date(2027, 2, 4) and t.return_date == date(2027, 2, 6)
+    ]
+    assert len(thu_sat) == 1
+    assert thu_sat[0].destinations == ("ATH", "BUD")
+    assert thu_sat[0].outbound_window_start == datetime(2027, 2, 4, 18, 0)
+    assert thu_sat[0].outbound_window_end == datetime(2027, 2, 5, 1, 59)
+    assert thu_sat[0].return_window_start == datetime(2027, 2, 6, 16, 0)
+    assert thu_sat[0].return_window_end == datetime(2027, 2, 7, 6, 0)
+
+    # Splitting a multi-airport round_trip task splits airports in half first, then outbound window.
+    halves = split_kiwi_task(thu_sat[0])
+    assert len(halves) == 2
+    assert halves[0].destinations == ("ATH",)
+    assert halves[1].destinations == ("BUD",)
+    assert halves[0].return_window_end == thu_sat[0].return_window_end
+
+    time_halves = split_kiwi_task(halves[0])
+    assert len(time_halves) == 2
+    assert time_halves[0].outbound_window_start == halves[0].outbound_window_start
+    assert time_halves[1].outbound_window_end == halves[0].outbound_window_end
+    assert time_halves[0].outbound_window_end.microsecond == 0  # type: ignore[union-attr]
+    assert halves[0].earliest_dep_hour is None
+    assert halves[0].latest_dep_hour is None
+
+    # When outbound window is < 2h, split_kiwi_task falls back to halving return window.
+    narrow_out = SearchTask(
+        task_id="kiwi:rt:narrow",
+        direction="round_trip",
+        origins=("TLV",),
+        destinations=("ATH",),
+        departure_date=date(2027, 2, 4),
+        return_date=date(2027, 2, 6),
+        metro_code="ATH",
+        outbound_window_start=datetime(2027, 2, 4, 20, 0),
+        outbound_window_end=datetime(2027, 2, 4, 21, 0),
+        return_window_start=datetime(2027, 2, 6, 16, 0),
+        return_window_end=datetime(2027, 2, 7, 6, 0),
+    )
+    ret_halves = split_kiwi_task(narrow_out)
+    assert len(ret_halves) == 2
+    assert ret_halves[0].task_id == "kiwi:rt:narrow.r0"
+    assert ret_halves[1].task_id == "kiwi:rt:narrow.r1"
+    assert ret_halves[0].return_window_end.microsecond == 0  # type: ignore[union-attr]
+
+
+async def test_kiwi_quote_fetcher_parses_return_itineraries():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    captured: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        captured.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "returnItineraries": {
+                        "__typename": "Itineraries",
+                        "itineraries": [
+                            {
+                                "price": {"amount": "215", "formattedValue": "$215"},
+                                "outbound": {
+                                    "duration": 8100,
+                                    "sectorSegments": [
+                                        {
+                                            "segment": {
+                                                "code": "541",
+                                                "source": {
+                                                    "localTime": "2027-02-04T21:00:00",
+                                                    "station": {"code": "TLV"},
+                                                },
+                                                "destination": {
+                                                    "localTime": "2027-02-04T23:15:00",
+                                                    "station": {"code": "ATH"},
+                                                },
+                                                "carrier": {"code": "LY", "name": "El Al"},
+                                            }
+                                        }
+                                    ],
+                                },
+                                "inbound": {
+                                    "duration": 7200,
+                                    "sectorSegments": [
+                                        {
+                                            "segment": {
+                                                "code": "542",
+                                                "source": {
+                                                    "localTime": "2027-02-07T00:55:00",
+                                                    "station": {"code": "ATH"},
+                                                },
+                                                "destination": {
+                                                    "localTime": "2027-02-07T02:55:00",
+                                                    "station": {"code": "TLV"},
+                                                },
+                                                "carrier": {"code": "LY", "name": "El Al"},
+                                            }
+                                        }
+                                    ],
+                                },
+                            }
+                        ],
+                    }
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        fetcher = KiwiQuoteFetcher(profile, client=client)
+        task = SearchTask(
+            task_id="kiwi:rt:2027-02-04_2027-02-06:18-01:b0",
+            direction="round_trip",
+            origins=("TLV",),
+            destinations=("ATH",),
+            departure_date=date(2027, 2, 4),
+            return_date=date(2027, 2, 6),
+            metro_code="ATH",
+            outbound_window_start=datetime(2027, 2, 4, 18, 0),
+            outbound_window_end=datetime(2027, 2, 5, 1, 59),
+            return_window_start=datetime(2027, 2, 6, 16, 0),
+            return_window_end=datetime(2027, 2, 7, 6, 0),
+        )
+        quotes, audit = await fetcher.fetch(task)
+
+    assert audit.status == "ok"
+    assert audit.airport_quotes == {"ATH": 1}
+    assert len(quotes) == 1
+    q = quotes[0]
+    assert q.direction == "round_trip"
+    assert q.price == 215.0
+    assert q.legs[0].carrier == "LY" and q.legs[0].flight_number == "541"
+    assert q.return_legs[0].carrier == "LY" and q.return_legs[0].flight_number == "542"
+    assert q.booking_url.startswith("https://www.google.com/travel/flights/booking?tfs=")
+
+    itin_vars = captured[0]["variables"]["search"]["itinerary"]  # type: ignore[index]
+    assert itin_vars["outboundDepartureDate"] == {
+        "start": "2027-02-04T18:00:00",
+        "end": "2027-02-05T01:59:00",
+    }
+    assert itin_vars["inboundDepartureDate"] == {
+        "start": "2027-02-06T16:00:00",
+        "end": "2027-02-07T06:00:00",
+    }

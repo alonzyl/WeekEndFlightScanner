@@ -82,3 +82,35 @@ note = "LOT Saver: personal item + 8kg cabin trolley included"
 [carriers.BA]
 cabin_trolley_fee_usd = 0.0
 note = "British Airways Basic: personal item + cabin trolley included"
+
+[carriers.KL]
+cabin_trolley_fee_usd = 0.0
+note = "KLM Light: personal item + cabin trolley included"
+
+[carriers.IB]
+cabin_trolley_fee_usd = 0.0
+note = "Iberia Basic: personal item + cabin trolley included"
+
+[carriers.SN]
+cabin_trolley_fee_usd = 0.0
+note = "Brussels Airlines Light: personal item + 8kg cabin trolley included"
+
+[carriers.RO]
+cabin_trolley_fee_usd = 0.0
+note = "TAROM: personal item + 8kg cabin trolley included"
+
+[carriers.TP]
+cabin_trolley_fee_usd = 0.0
+note = "TAP Air Portugal Discount: personal item + 10kg cabin trolley included"
+
+[carriers.AZ]
+cabin_trolley_fee_usd = 0.0
+note = "ITA Airways Light: personal item + 8kg cabin trolley included"
+
+[carriers.JU]
+cabin_trolley_fee_usd = 0.0
+note = "Air Serbia Light: personal item + 8kg cabin trolley included"
+
+[carriers.FB]
+cabin_trolley_fee_usd = 0.0
+note = "Bulgaria Air: personal item + 10kg cabin trolley included"

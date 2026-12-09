@@ -2,7 +2,10 @@
 
 A configurable, automated weekend flight discovery engine written in Python 3.12+.
 
-It automatically discovers nonstop destinations from your home airport across free public data sources, scans every configured weekend travel pattern across a rolling horizon via Google Flights public SSR, combines outbound and return legs (including mixed airlines and multi-airport cities), verifies live fares and booking links, and sends a daily **Deals Report + Search Coverage Report** to **Telegram** and local Markdown files.
+> **Primary Production Target — GitHub Actions (`--fetcher kiwi`):**
+> This project runs in production on **GitHub Actions** ([`.github/workflows/daily_flights.yml`](.github/workflows/daily_flights.yml)) using **`--fetcher kiwi`**, because Google Flights blocks GitHub Actions' cloud/Azure IPs. **When planning or building new features, prioritize Kiwi mode and GitHub Actions compatibility first** (Google Flights SSR is secondary, for local residential-IP runs only).
+
+It automatically discovers nonstop destinations from your home airport across free public data sources, scans every configured weekend travel pattern across a rolling horizon (via **Kiwi GraphQL** in GitHub Actions, or Google Flights public SSR locally), combines outbound and return legs (including mixed airlines and multi-airport cities), verifies live fares and Google Flights booking links, and sends a daily **Deals Report + Search Coverage Report** to **Telegram** and local Markdown/HTML files.
 
 All travel preferences live in TOML config files—nothing is hardcoded.
 

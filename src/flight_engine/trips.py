@@ -123,6 +123,14 @@ def _typical_savings_pct(out_q: Quote, ret_q: Quote, base_total: float) -> float
     return None
 
 
+def _round_trip_typical_savings_pct(rt_q: Quote, base_total: float) -> float | None:
+    if rt_q.typical_min is not None and rt_q.typical_max is not None:
+        typical_mid = (rt_q.typical_min + rt_q.typical_max) / 2.0
+        if typical_mid > 0:
+            return round(((typical_mid - base_total) / typical_mid) * 100.0, 1)
+    return None
+
+
 @dataclass(frozen=True)
 class _CandidateRecord:
     deal: TripDeal
@@ -164,12 +172,13 @@ def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
         if d.outbound.carrier == d.inbound.carrier
         else f"{d.outbound.carrier}/{d.inbound.carrier}"
     )
-    offer_links: dict[str, str] = {
-        "outbound": rec.outbound_booking_url,
-        "return": rec.return_booking_url,
-    }
+    offer_links: dict[str, str] = {}
     if rec.round_trip_booking_url:
         offer_links["round_trip"] = rec.round_trip_booking_url
+    if rec.outbound_booking_url:
+        offer_links["outbound"] = rec.outbound_booking_url
+    if rec.return_booking_url:
+        offer_links["return"] = rec.return_booking_url
     return FullOffer(
         outbound_date=d.outbound.departure_local.date(),
         return_date=d.inbound.departure_local.date(),
@@ -205,6 +214,7 @@ def build_trip_deals_and_offers(
     metro_map = _airport_to_metro(profile)
     out_by_key: dict[tuple[str, date], list[Quote]] = {}
     ret_by_key: dict[tuple[str, date], list[Quote]] = {}
+    rt_quotes: list[Quote] = []
 
     for q in quotes:
         if q.currency.upper() != profile.currency.upper() or not q.legs or q.price <= 0:
@@ -217,6 +227,8 @@ def build_trip_deals_and_offers(
             orig = q.legs[0].origin.upper()
             metro = metro_map.get(orig, orig)
             ret_by_key.setdefault((metro, q.legs[0].departure_local.date()), []).append(q)
+        elif q.direction == "round_trip" and q.return_legs:
+            rt_quotes.append(q)
 
     metros = sorted({m for m, _ in out_by_key} & {m for m, _ in ret_by_key})
     raw_candidates: list[_CandidateRecord] = []
@@ -342,6 +354,153 @@ def build_trip_deals_and_offers(
                         )
                     )
 
+    for rt_q in rt_quotes:
+        out_first, out_last = rt_q.legs[0], rt_q.legs[-1]
+        ret_first, ret_last = rt_q.return_legs[0], rt_q.return_legs[-1]
+        is_mixed = out_first.carrier != ret_first.carrier
+        is_diff_airports = out_last.destination != ret_first.origin
+        if not profile.allow_mixed_airlines and is_mixed:
+            continue
+        if not profile.allow_same_city_airports and is_diff_airports:
+            continue
+        if is_diff_airports and (
+            metro_map.get(out_last.destination.upper(), out_last.destination.upper())
+            != metro_map.get(ret_first.origin.upper(), ret_first.origin.upper())
+        ):
+            continue
+        if any(
+            b.overlaps(
+                out_first.departure_local.date(),
+                ret_last.arrival_local.date(),
+            )
+            for b in profile.blackout_dates
+        ):
+            continue
+
+        arr_utc = _to_utc(out_last.arrival_local, out_last.destination)
+        dep_utc = _to_utc(ret_first.departure_local, ret_first.origin)
+        usable_hours = round((dep_utc - arr_utc).total_seconds() / 3600.0, 1)
+        if usable_hours <= 0:
+            continue
+
+        bag_fee, bag_note = _baggage_adjustment(profile, baggage_rules, out_first, ret_first)
+        base_total = rt_q.price
+        total_price = round(base_total + bag_fee, 2)
+        if total_price > profile.max_budget:
+            continue
+
+        is_separate = is_mixed or is_diff_airports
+        gl = (
+            parse_qs(urlsplit(rt_q.booking_url).query).get("gl", ["IL"])[0] or "IL"
+            if rt_q.booking_url
+            else "IL"
+        )
+        rt_url = rt_q.booking_url or (
+            build_booking_url(
+                rt_q.legs,
+                return_legs=rt_q.return_legs,
+                is_one_way=False,
+                adults=profile.adults,
+                cabin=profile.cabin,
+                currency=profile.currency.upper(),
+                gl=gl,
+            )
+            if all(leg.carrier and leg.flight_number for leg in (*rt_q.legs, *rt_q.return_legs))
+            else ""
+        )
+        if is_separate:
+            out_url = (
+                build_booking_url(
+                    rt_q.legs,
+                    is_one_way=True,
+                    adults=profile.adults,
+                    cabin=profile.cabin,
+                    currency=profile.currency.upper(),
+                    gl=gl,
+                )
+                if all(leg.carrier and leg.flight_number for leg in rt_q.legs)
+                else ""
+            )
+            ret_url = (
+                build_booking_url(
+                    rt_q.return_legs,
+                    is_one_way=True,
+                    adults=profile.adults,
+                    cabin=profile.cabin,
+                    currency=profile.currency.upper(),
+                    gl=gl,
+                )
+                if all(leg.carrier and leg.flight_number for leg in rt_q.return_legs)
+                else ""
+            )
+            rt_booking_links = tuple(
+                (label, url)
+                for label, url in (
+                    ("Round-Trip", rt_url),
+                    ("Outbound", out_url),
+                    ("Return", ret_url),
+                )
+                if url
+            )
+            fx_warn = "Separate tickets: pay in airline's native currency to avoid DCC."
+        else:
+            out_url = ""
+            ret_url = ""
+            rt_booking_links = (("Round-Trip", rt_url),) if rt_url else ()
+            fx_warn = ""
+
+        dest_airports = tuple(sorted({out_last.destination, ret_first.origin}))
+        for win in windows:
+            if any(b.overlaps(win.outbound_date, win.return_date) for b in profile.blackout_dates):
+                continue
+            out_tol = _outbound_tolerance_used(
+                out_first.departure_local, win, profile.tolerance_minutes
+            )
+            if out_tol is None:
+                continue
+            ret_tol = _return_tolerance_used(
+                ret_first.departure_local,
+                ret_last.arrival_local,
+                win,
+                profile.tolerance_minutes,
+            )
+            if ret_tol is None:
+                continue
+
+            tol_used = max(out_tol, ret_tol)
+            deal = TripDeal(
+                pattern_name=win.pattern.name,
+                destination_city=airport_city(out_last.destination),
+                destination_airports=dest_airports,
+                outbound=out_first,
+                inbound=ret_first,
+                total_price=total_price,
+                currency=profile.currency.upper(),
+                usable_hours=usable_hours,
+                score=0.0,
+                is_separate_tickets=is_separate,
+                is_mixed_airlines=is_mixed,
+                is_different_airports=is_diff_airports,
+                tolerance_minutes_used=tol_used,
+                booking_links=rt_booking_links,
+                baggage_note=bag_note,
+                fx_warning=fx_warn,
+                typical_savings_pct=_round_trip_typical_savings_pct(rt_q, base_total),
+            )
+            raw_candidates.append(
+                _CandidateRecord(
+                    deal=deal,
+                    weekend_key=weekend_key_for_return(win.return_date),
+                    destination_airport=out_last.destination,
+                    nonstop=len(rt_q.legs) == 1 and len(rt_q.return_legs) == 1,
+                    outbound_arrival=out_last.arrival_local,
+                    return_arrival=ret_last.arrival_local,
+                    outbound_booking_url=out_url,
+                    return_booking_url=ret_url,
+                    round_trip_booking_url=rt_url,
+                )
+            )
+
     if not raw_candidates:
         return [], []
 
@@ -357,8 +516,13 @@ def build_trip_deals_and_offers(
             deal.inbound.departure_local,
         )
         prev = dedup.get(key)
-        if prev is None or (deal.total_price, deal.tolerance_minutes_used) < (
+        if prev is None or (
+            deal.total_price,
+            deal.is_separate_tickets,
+            deal.tolerance_minutes_used,
+        ) < (
             prev.deal.total_price,
+            prev.deal.is_separate_tickets,
             prev.deal.tolerance_minutes_used,
         ):
             dedup[key] = rec

@@ -942,3 +942,81 @@ def test_combined_round_trip_booking_link_in_deals_and_notifications():
 
     html_doc = render_html_report(report)
     assert '"label": "Book Trip"' in html_doc
+
+
+def test_round_trip_quote_beats_expensive_one_way_sum_and_tie_breaks_equal_price():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"blackout_dates": []}
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    windows = generate_pattern_windows(profile, date(2027, 2, 1), max_weekends=1)
+
+    out_leg = _leg(
+        "LY", "541", "TLV", "ATH",
+        datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 15),
+    )
+    ret_leg = _leg(
+        "LY", "542", "ATH", "TLV",
+        datetime(2027, 2, 7, 0, 55), datetime(2027, 2, 7, 2, 55),
+    )
+
+    # One-way sum is $250 + $250 = $500 (over $350 budget), but packaged RT is $220!
+    ow_out = Quote("outbound", 250.0, "USD", (out_leg,), "kiwi_graphql", booking_url="https://example.com/o")
+    ow_ret = Quote("return", 250.0, "USD", (ret_leg,), "kiwi_graphql", booking_url="https://example.com/r")
+    rt_q = Quote(
+        "round_trip",
+        220.0,
+        "USD",
+        (out_leg,),
+        "kiwi_graphql",
+        typical_min=260.0,
+        typical_max=340.0,
+        booking_url="https://www.google.com/travel/flights/booking?tfs=RT&hl=en&gl=IL&curr=USD",
+        return_legs=(ret_leg,),
+    )
+
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, [ow_out, ow_ret, rt_q])
+    assert len(deals) == 1
+    d = deals[0]
+    assert d.total_price == 220.0
+    assert d.is_separate_tickets is False
+    assert d.fx_warning == ""
+    assert d.booking_links == (
+        ("Round-Trip", "https://www.google.com/travel/flights/booking?tfs=RT&hl=en&gl=IL&curr=USD"),
+    )
+    # Typical mid is (260+340)/2 = 300 -> (300 - 220) / 300 = 26.7% (not doubled!)
+    assert d.typical_savings_pct == 26.7
+    assert all_offers[0].booking_links == {
+        "round_trip": "https://www.google.com/travel/flights/booking?tfs=RT&hl=en&gl=IL&curr=USD"
+    }
+
+    # Equal-price tie-breaker: $110 + $110 one-way vs $220 packaged RT -> packaged RT wins!
+    ow_out_eq = Quote("outbound", 110.0, "USD", (out_leg,), "kiwi_graphql", booking_url="https://example.com/o")
+    ow_ret_eq = Quote("return", 110.0, "USD", (ret_leg,), "kiwi_graphql", booking_url="https://example.com/r")
+    deals_eq, _ = build_trip_deals_and_offers(profile, rules, windows, [ow_out_eq, ow_ret_eq, rt_q])
+    assert len(deals_eq) == 1
+    assert deals_eq[0].is_separate_tickets is False
+    assert [label for label, _ in deals_eq[0].booking_links] == ["Round-Trip"]
+
+    # Mixed-airline RT quote from Kiwi still marks separate tickets and exposes all 3 links.
+    ret_mixed = _leg(
+        "A3", "928", "ATH", "TLV",
+        datetime(2027, 2, 7, 0, 55), datetime(2027, 2, 7, 2, 55),
+    )
+    rt_mixed = Quote(
+        "round_trip",
+        190.0,
+        "USD",
+        (out_leg,),
+        "kiwi_graphql",
+        booking_url="https://www.google.com/travel/flights/booking?tfs=MIX&hl=en&gl=IL&curr=USD",
+        return_legs=(ret_mixed,),
+    )
+    deals_mix, _ = build_trip_deals_and_offers(profile, rules, windows, [rt_mixed])
+    assert len(deals_mix) == 1
+    assert deals_mix[0].is_separate_tickets is True
+    assert [label for label, _ in deals_mix[0].booking_links] == [
+        "Round-Trip",
+        "Outbound",
+        "Return",
+    ]

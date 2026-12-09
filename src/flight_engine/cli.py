@@ -15,6 +15,7 @@ from flight_engine.fetchers import (
     GoogleSsrFetcher,
     KiwiQuoteFetcher,
     build_kiwi_batch_tasks,
+    build_kiwi_round_trip_tasks,
     split_kiwi_task,
 )
 from flight_engine.models import DailyRunReport, Notifier, Quote, SearchTask, TaskAudit
@@ -225,6 +226,26 @@ async def run_engine(
             )
             quotes.extend(k_quotes)
             audits.extend(k_audits)
+
+            # Stage 2: Schedule-pruned Kiwi round-trip pass across all airlines.
+            kiwi_rt_tasks = build_kiwi_round_trip_tasks(profile, windows, k_quotes)
+            if max_tasks is not None:
+                remaining = max(0, max_tasks - len(k_audits) - len(google_tasks))
+                kiwi_rt_tasks = kiwi_rt_tasks[:remaining]
+            if kiwi_rt_tasks:
+                logger.info(
+                    "Stage 2 planned %d Kiwi round-trip tasks across %d windows",
+                    len(kiwi_rt_tasks),
+                    len(windows),
+                )
+                rt_quotes, rt_audits = await run_search_queue(
+                    kiwi_rt_tasks,
+                    kiwi_fetcher,
+                    kiwi_rl,
+                    split_on_truncated=split_kiwi_task,
+                )
+                quotes.extend(rt_quotes)
+                audits.extend(rt_audits)
         finally:
             await kiwi_fetcher.aclose()
 

@@ -39,6 +39,10 @@ class SearchTask:
     max_stops: int = 0
     adults: int = 1
     cabin: str = "economy"
+    outbound_window_start: datetime | None = None
+    outbound_window_end: datetime | None = None
+    return_window_start: datetime | None = None
+    return_window_end: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,7 @@ class Quote:
     typical_min: float | None = None
     typical_max: float | None = None
     booking_url: str = ""
+    return_legs: tuple[FlightLeg, ...] = ()
 
 
 @dataclass(frozen=True)
