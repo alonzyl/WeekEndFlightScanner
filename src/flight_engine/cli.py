@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
-from flight_engine.calendar_tasks import build_search_tasks
+from flight_engine.calendar_tasks import build_coverage_summary, build_search_tasks
 from flight_engine.config import load_baggage_rules, load_profile
 from flight_engine.fetchers import (
     GoogleSsrFetcher,
@@ -129,8 +129,15 @@ async def run_engine(
     start_date = today + timedelta(days=1)
     is_capped = max_weekends is not None or max_tasks is not None
 
-    # Phase 1: Route discovery
-    discovery = await discover_all_routes(profile)
+    # Phase 1: Route discovery (live sources + seed_airports + cached live discoveries)
+    cached_airport_dates = (
+        store.load_discovered_airport_dates(profile.origin, profile.discovery_cache_days)
+        if profile.discovery_cache_days > 0
+        else {}
+    )
+    discovery = await discover_all_routes(
+        profile, cached_airports=list(cached_airport_dates.keys())
+    )
     logger.info(
         "Phase 1 complete: %d eligible airports (%s)",
         len(discovery.airports),
@@ -138,7 +145,11 @@ async def run_engine(
     )
 
     # Phase 1.5: Task planning
-    dead_dates = store.load_dead_weekday_dates(profile.origin, profile.negative_cache_days)
+    dead_dates = (
+        store.load_dead_weekday_dates(profile.origin, profile.negative_cache_days)
+        if profile.negative_cache_days > 0
+        else {}
+    )
     dead_weekdays = {k: set(v.keys()) for k, v in dead_dates.items()}
     google_tasks, windows = build_search_tasks(
         profile,
@@ -147,6 +158,16 @@ async def run_engine(
         dead_weekdays=dead_weekdays,
         max_weekends=max_weekends,
     )
+    if dead_weekdays:
+        expected_tasks, _ = build_search_tasks(
+            profile,
+            list(discovery.hints),
+            start_date=start_date,
+            dead_weekdays=None,
+            max_weekends=max_weekends,
+        )
+    else:
+        expected_tasks = list(google_tasks)
     kiwi_tasks = build_kiwi_batch_tasks(profile, google_tasks)
 
     if active_mode == "google":
@@ -220,6 +241,10 @@ async def run_engine(
 
     # Phase 3: Trip combination, storage, and notifications
     deals, all_offers = build_trip_deals_and_offers(profile, baggage_rules, windows, quotes)
+    planned_tasks = [*kiwi_tasks, *google_tasks]
+    coverage = build_coverage_summary(
+        expected_tasks, audits, planned_tasks=planned_tasks, quotes=quotes
+    )
     report = DailyRunReport(
         run_date=today,
         profile_name=profile.name,
@@ -230,16 +255,27 @@ async def run_engine(
         deals=tuple(deals),
         audits=tuple(audits),
         source_counts=discovery.source_counts,
+        coverage=coverage,
     )
 
     if not is_capped:
-        planned_tasks = [*kiwi_tasks, *google_tasks]
-        updated_dead = (
-            _derive_dead_weekday_dates(planned_tasks, audits, dead_dates, today, quotes=quotes)
-            if planned_tasks
-            else dead_dates
+        if profile.negative_cache_days > 0:
+            updated_dead = (
+                _derive_dead_weekday_dates(planned_tasks, audits, dead_dates, today, quotes=quotes)
+                if planned_tasks
+                else dead_dates
+            )
+        else:
+            updated_dead = {}
+        updated_discovered_dates = dict(cached_airport_dates)
+        for code in discovery.live_airports:
+            updated_discovered_dates[code] = today
+        store.save_run(
+            report,
+            updated_dead,
+            full_offers=all_offers,
+            discovered_airport_dates=updated_discovered_dates,
         )
-        store.save_run(report, updated_dead, full_offers=all_offers)
     else:
         logger.info("Skipping history/cache persistence for capped test run")
 

@@ -398,6 +398,10 @@ async def test_queue_auto_splits_truncated_kiwi_batch_and_verifies_all_airports(
     assert all(a.status == "ok" for a in audits)
     assert sorted(q.legs[0].destination for q in quotes) == ["ATH", "LCA"]
     assert sorted(q.legs[0].flight_number for q in quotes) == ["101", "103"]
+    # Per-airport quote counts are tracked inside each batch audit (PRG explicitly 0).
+    audit_by_target = {a.target: a for a in audits}
+    assert audit_by_target["ATH"].airport_quotes == {"ATH": 1}
+    assert audit_by_target["LCA,PRG"].airport_quotes == {"LCA": 1, "PRG": 0}
 
     # Dead-weekday derivation marks PRG dead on Wed (2), while ATH & LCA are live.
     dead = _derive_dead_weekday_dates([batch_task], audits, {}, date(2026, 12, 5), quotes=quotes)

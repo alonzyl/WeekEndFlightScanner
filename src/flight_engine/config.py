@@ -132,7 +132,9 @@ class ProfileConfig(BaseModel):
     fetcher: Literal["google", "kiwi", "both"] = "google"
     data_dir: str = "data"
     report_dir: str = "reports"
-    negative_cache_days: int = Field(default=7, ge=1, le=30)
+    negative_cache_days: int = Field(default=7, ge=0, le=30)
+    discovery_cache_days: int = Field(default=45, ge=0, le=365)
+    seed_airports: list[str] = Field(default_factory=list)
     top_deals_limit: int = Field(default=25, ge=1, le=100)
     max_deals_per_destination: int | None = Field(default=2, ge=0, le=20)
     max_deals_per_weekend: int | None = Field(default=3, ge=0, le=20)
@@ -158,6 +160,20 @@ class ProfileConfig(BaseModel):
         if not _CODE3_RE.match(code):
             raise ValueError(f"currency must be a 3-letter ISO code, got {v!r}")
         return code
+
+    @field_validator("seed_airports")
+    @classmethod
+    def _valid_seed_airports(cls, v: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw in v:
+            code = raw.strip().upper()
+            if not _CODE3_RE.match(code):
+                raise ValueError(f"seed_airports must contain 3-letter IATA codes, got {raw!r}")
+            if code not in seen:
+                seen.add(code)
+                cleaned.append(code)
+        return cleaned
 
     @field_validator("max_deals_per_destination", "max_deals_per_weekend")
     @classmethod

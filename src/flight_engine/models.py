@@ -82,6 +82,20 @@ class TaskAudit:
     quotes_found: int = 0
     elapsed_ms: float = 0.0
     detail: str = ""
+    airport_quotes: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CoverageSummary:
+    """Per-(airport, date, direction, time-window) slot coverage counts."""
+
+    expected_slots: int = 0
+    queried: int = 0
+    empty: int = 0
+    skipped: int = 0
+    failed: int = 0
+    truncated: int = 0
+    skipped_airports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,6 +161,7 @@ class DailyRunReport:
     deals: tuple[TripDeal, ...]
     audits: tuple[TaskAudit, ...]
     source_counts: dict[str, int]
+    coverage: CoverageSummary | None = None
 
 
 class RouteSource(Protocol):
@@ -172,12 +187,17 @@ class RunStore(Protocol):
         self, origin: str, max_age_days: int
     ) -> dict[str, dict[int, date]]: ...
 
+    def load_discovered_airport_dates(
+        self, origin: str, max_age_days: int
+    ) -> dict[str, date]: ...
+
     def save_run(
         self,
         report: DailyRunReport,
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        discovered_airport_dates: dict[str, date] | None = None,
     ) -> None: ...
 
 

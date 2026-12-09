@@ -33,6 +33,8 @@ def _format_price(currency: str, amount: float) -> str:
 
 def _short_link_label(label: str) -> str:
     lower = label.strip().lower()
+    if lower in ("round-trip", "round_trip", "roundtrip", "both"):
+        return "Book Trip"
     if lower == "outbound":
         return "Book Out"
     if lower == "return":
@@ -103,6 +105,18 @@ def render_markdown_report(report: DailyRunReport) -> str:
             f"blocked={counts['blocked']}, error={counts['error']})",
         ]
     )
+    if report.coverage is not None:
+        cov = report.coverage
+        lines.append(
+            f"- **Slot coverage (airport × date × direction × window):** "
+            f"{cov.expected_slots} expected "
+            f"(queried={cov.queried}, empty={cov.empty}, skipped={cov.skipped}, "
+            f"failed={cov.failed}, truncated={cov.truncated})"
+        )
+        if cov.skipped_airports:
+            lines.append(
+                "- **Completely skipped airports:** " + ", ".join(cov.skipped_airports)
+            )
     if report.iaa_physical_only_airports:
         lines.append(
             "- **IAA physical-only airports (charter/unlisted):** "
@@ -187,6 +201,39 @@ def render_html_report(report: DailyRunReport) -> str:
         f'<div class="mono strong">{v}</div></div>'
         for k, v in sorted(report.source_counts.items())
     )
+    cov_section = ""
+    if report.coverage is not None:
+        cov = report.coverage
+        cov_cards = "".join(
+            f'<div class="stat-pill"><div class="muted">{label}</div>'
+            f'<div class="mono strong">{val}</div></div>'
+            for label, val in (
+                ("Expected Slots", cov.expected_slots),
+                ("Queried", cov.queried),
+                ("Empty", cov.empty),
+                ("Skipped", cov.skipped),
+                ("Failed", cov.failed),
+                ("Truncated", cov.truncated),
+            )
+        )
+        skipped_chips = ""
+        if cov.skipped_airports:
+            badges = "".join(
+                f'<span class="chip mono">{html.escape(code)}</span>'
+                for code in cov.skipped_airports
+            )
+            skipped_chips = (
+                f'<div class="muted label" style="margin-top:10px">'
+                f"Completely skipped airports ({len(cov.skipped_airports)})</div>"
+                f'<div class="chips">{badges}</div>'
+            )
+        cov_section = (
+            '<div class="subblock">'
+            '<div class="muted label">Slot Coverage (airport × date × direction × window)</div>'
+            f'<div class="stat-grid">{cov_cards}</div>'
+            f"{skipped_chips}</div>"
+        )
+
     iaa_badges = "".join(
         f'<span class="chip mono">{html.escape(code)}</span>'
         for code in report.iaa_physical_only_airports
@@ -397,6 +444,7 @@ def render_html_report(report: DailyRunReport) -> str:
         <div class="muted label">Discovery Sources</div>
         <div class="stat-grid">{source_cards}</div>
       </div>
+      {cov_section}
       {iaa_section}
       {failures_section}
     </details>
@@ -572,6 +620,13 @@ def render_telegram_messages(
         f"truncated={counts['truncated']}, "
         f"blocked={counts['blocked']}, error={counts['error']})"
     ]
+    if report.coverage is not None:
+        cov = report.coverage
+        coverage_lines.append(
+            f"<b>Slots:</b> {cov.expected_slots} expected "
+            f"(queried={cov.queried}, empty={cov.empty}, skipped={cov.skipped}, "
+            f"failed={cov.failed}, truncated={cov.truncated})"
+        )
     if report.source_counts:
         src_str = ", ".join(f"{k}={v}" for k, v in sorted(report.source_counts.items()))
         coverage_lines.append(f"<b>Sources:</b> {html.escape(src_str)}")

@@ -29,7 +29,36 @@ fetcher = "google"
 save_history = true
 data_dir = "data"
 report_dir = "reports"
-negative_cache_days = 7
+negative_cache_days = 0 # 0 disables negative-cache pruning for full coverage
+discovery_cache_days = 45 # retain live-discovered airports across rolling 4-day IAA snapshots
+
+# Curated European + Caucasus nonstop/seasonal TLV airports merged with live discovery.
+# Edit freely to add or remove destinations you always want checked.
+seed_airports = [
+  # UK & Ireland
+  "LHR", "LGW", "LTN", "STN", "MAN", "EDI", "DUB",
+  # France & Switzerland
+  "CDG", "ORY", "BVA", "LYS", "MRS", "NCE", "GNB", "TLS", "BOD", "ZRH", "GVA", "BSL",
+  # Germany, Austria & Benelux
+  "FRA", "MUC", "BER", "DUS", "HAM", "STR", "CGN", "NUE", "FMM",
+  "VIE", "SZG", "INN", "AMS", "EIN", "BRU", "CRL", "LUX",
+  # Italy
+  "FCO", "CIA", "MXP", "BGY", "LIN", "VCE", "TSF", "VRN", "BLQ", "NAP",
+  "BRI", "CTA", "PMO", "PSA", "TRN", "FLR", "OLB", "CAG",
+  # Spain & Portugal
+  "MAD", "BCN", "AGP", "ALC", "PMI", "VLC", "IBZ", "LIS", "OPO",
+  # Greece & Cyprus
+  "ATH", "SKG", "HER", "RHO", "CFU", "JMK", "JTR", "KGS", "ZTH", "CHQ", "PVK", "JSI", "EFL",
+  "LCA", "PFO",
+  # Central & Eastern Europe
+  "PRG", "BUD", "DEB", "BTS", "WAW", "WMI", "KRK", "KTW", "GDN", "WRO", "POZ",
+  "OTP", "BBU", "CLJ", "IAS", "TSR", "SBZ", "SOF", "VAR", "BOJ",
+  # Balkans, Baltics, Nordics & Eastern neighbors
+  "BEG", "TIA", "DBV", "SPU", "ZAG", "TIV", "TGD", "LJU", "SKP", "RMO", "MSQ",
+  "RIX", "VNO", "TLL", "CPH", "ARN", "OSL", "HEL",
+  # Caucasus (include_countries)
+  "TBS", "BUS", "KUT", "GYD", "EVN",
+]
 top_deals_limit = 25
 max_deals_per_destination = 2
 max_deals_per_weekend = 3

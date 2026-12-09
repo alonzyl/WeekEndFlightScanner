@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from datetime import date, datetime, timedelta
@@ -9,13 +10,17 @@ from datetime import date, datetime, timedelta
 import httpx
 
 from flight_engine.models import RouteHint
+from flight_engine.sources.geo import REGION_COUNTRIES
 
 logger = logging.getLogger(__name__)
 
 KIWI_GRAPHQL_URL = (
     "https://api.skypicker.com/umbrella/v2/graphql?featureName=SearchOneWayItinerariesQuery"
 )
-_KIWI_LIMIT = 1000
+_KIWI_LIMIT = 50
+_KIWI_TRUNCATION_THRESHOLD = 45
+_DEFAULT_COUNTRY_BATCH_SIZE = 5
+_DISCOVERY_CONCURRENCY = 4
 
 REGION_TO_KIWI_ID: dict[str, str] = {
     "EU": "Continent:europe",
@@ -60,27 +65,48 @@ class KiwiGraphqlSource:
     def __init__(
         self,
         regions: list[str] | None = None,
+        include_countries: list[str] | None = None,
+        exclude_countries: list[str] | None = None,
         max_stops: int = 0,
-        sample_offsets_days: tuple[int, ...] = (14, 90),
+        sample_offsets_days: tuple[int, ...] = (14, 45, 90, 125),
+        country_batch_size: int = _DEFAULT_COUNTRY_BATCH_SIZE,
         client: httpx.AsyncClient | None = None,
         timeout: float = 25.0,
         today: date | None = None,
     ) -> None:
         self._regions = ["EU"] if regions is None else list(regions)
+        self._include_countries = list(include_countries or ())
+        self._exclude_countries = {c.strip().upper() for c in (exclude_countries or ())}
         self._max_stops = max_stops
         self._sample_offsets_days = sample_offsets_days
+        self._country_batch_size = max(1, country_batch_size)
         self._client = client
         self._timeout = timeout
         self._today = today
 
+    def _build_destination_batches(self) -> list[list[str]]:
+        countries: set[str] = set()
+        for region in self._regions:
+            key = region.strip().upper()
+            if key in REGION_COUNTRIES:
+                countries.update(REGION_COUNTRIES[key])
+        for country in self._include_countries:
+            code = country.strip().upper()
+            if len(code) == 2 and code.isalpha():
+                countries.add(code)
+        countries -= self._exclude_countries
+        if not countries:
+            return []
+        ordered = sorted(countries)
+        return [
+            [f"Country:{c}" for c in ordered[i : i + self._country_batch_size]]
+            for i in range(0, len(ordered), self._country_batch_size)
+        ]
+
     async def discover(self, origin: str, horizon_days: int) -> list[RouteHint]:
         origin_code = origin.strip().upper()
-        dest_ids = [
-            REGION_TO_KIWI_ID[r.strip().upper()]
-            for r in self._regions
-            if r.strip().upper() in REGION_TO_KIWI_ID
-        ]
-        if not dest_ids:
+        dest_batches = self._build_destination_batches()
+        if not dest_batches:
             return []
 
         base_day = self._today or date.today()
@@ -100,58 +126,81 @@ class KiwiGraphqlSource:
                 "Referer": "https://www.kiwi.com/",
             },
         )
+        sem = asyncio.Semaphore(_DISCOVERY_CONCURRENCY)
+
+        async def _query_batch(
+            dest_ids: list[str], win_start: date, win_end: date
+        ) -> list[dict[str, object]]:
+            variables = {
+                "search": {
+                    "itinerary": {
+                        "source": {"ids": [f"Station:airport:{origin_code}"]},
+                        "destination": {"ids": dest_ids},
+                        "outboundDepartureDate": {
+                            "start": f"{win_start.isoformat()}T00:00:00",
+                            "end": f"{win_end.isoformat()}T23:59:59",
+                        },
+                    },
+                    "passengers": {"adults": 1, "children": 0, "infants": 0},
+                    "cabinClass": {"cabinClass": "ECONOMY", "applyMixedClasses": False},
+                },
+                "filter": {"maxStopsCount": self._max_stops, "limit": _KIWI_LIMIT},
+                "options": {
+                    "currency": "USD",
+                    "locale": "en",
+                    "partner": "skypicker",
+                    "sortBy": "PRICE",
+                },
+            }
+            async with sem:
+                resp = await client.post(
+                    KIWI_GRAPHQL_URL, json={"query": _QUERY, "variables": variables}
+                )
+            resp.raise_for_status()
+            payload = resp.json()
+            if not isinstance(payload, dict):
+                raise RuntimeError("Kiwi GraphQL returned non-object JSON payload")
+            if payload.get("errors"):
+                raise RuntimeError(f"Kiwi GraphQL errors: {payload['errors']}")
+
+            block = (payload.get("data") or {}).get("onewayItineraries") or {}
+            if block.get("__typename") == "AppError":
+                raise RuntimeError(f"Kiwi GraphQL AppError: {block.get('error')}")
+
+            itineraries = block.get("itineraries") or []
+            if len(itineraries) >= _KIWI_TRUNCATION_THRESHOLD:
+                if len(dest_ids) > 1:
+                    mid = len(dest_ids) // 2
+                    left, right = await asyncio.gather(
+                        _query_batch(dest_ids[:mid], win_start, win_end),
+                        _query_batch(dest_ids[mid:], win_start, win_end),
+                    )
+                    return [*left, *right]
+                logger.warning(
+                    "kiwi_graphql hit cap (%d >= %d) for %s -> %s (%s..%s); "
+                    "pricier routes may be omitted",
+                    len(itineraries),
+                    _KIWI_TRUNCATION_THRESHOLD,
+                    origin_code,
+                    dest_ids[0],
+                    win_start.isoformat(),
+                    win_end.isoformat(),
+                )
+            return itineraries
+
         try:
+            jobs = []
             for offset in offsets:
                 win_start = base_day + timedelta(days=offset)
                 win_end = min(
                     base_day + timedelta(days=horizon_days),
                     win_start + timedelta(days=6),
                 )
-                variables = {
-                    "search": {
-                        "itinerary": {
-                            "source": {"ids": [f"Station:airport:{origin_code}"]},
-                            "destination": {"ids": dest_ids},
-                            "outboundDepartureDate": {
-                                "start": f"{win_start.isoformat()}T00:00:00",
-                                "end": f"{win_end.isoformat()}T23:59:59",
-                            },
-                        },
-                        "passengers": {"adults": 1, "children": 0, "infants": 0},
-                        "cabinClass": {"cabinClass": "ECONOMY", "applyMixedClasses": False},
-                    },
-                    "filter": {"maxStopsCount": self._max_stops, "limit": _KIWI_LIMIT},
-                    "options": {
-                        "currency": "USD",
-                        "locale": "en",
-                        "partner": "skypicker",
-                        "sortBy": "PRICE",
-                    },
-                }
-                resp = await client.post(
-                    KIWI_GRAPHQL_URL, json={"query": _QUERY, "variables": variables}
-                )
-                resp.raise_for_status()
-                payload = resp.json()
-                if not isinstance(payload, dict):
-                    raise RuntimeError("Kiwi GraphQL returned non-object JSON payload")
-                if payload.get("errors"):
-                    raise RuntimeError(f"Kiwi GraphQL errors: {payload['errors']}")
+                for batch in dest_batches:
+                    jobs.append(_query_batch(batch, win_start, win_end))
 
-                block = (payload.get("data") or {}).get("onewayItineraries") or {}
-                if block.get("__typename") == "AppError":
-                    raise RuntimeError(f"Kiwi GraphQL AppError: {block.get('error')}")
-
-                itineraries = block.get("itineraries") or []
-                if len(itineraries) >= _KIWI_LIMIT:
-                    logger.warning(
-                        "kiwi_graphql hit limit=%d for %s (%s..%s); pricier routes may be omitted",
-                        _KIWI_LIMIT,
-                        origin_code,
-                        win_start.isoformat(),
-                        win_end.isoformat(),
-                    )
-
+            results = await asyncio.gather(*jobs)
+            for itineraries in results:
                 for itin in itineraries:
                     segs = (itin.get("sector") or {}).get("sectorSegments") or []
                     if not segs or (len(segs) - 1) > self._max_stops:

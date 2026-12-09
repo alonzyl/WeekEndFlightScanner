@@ -13,6 +13,7 @@ from flight_engine.calendar_tasks import generate_pattern_windows
 from flight_engine.cli import _derive_dead_weekday_dates, run_engine
 from flight_engine.config import BlackoutDateRange, load_baggage_rules, load_profile
 from flight_engine.models import (
+    CoverageSummary,
     DailyRunReport,
     FlightLeg,
     FullOffer,
@@ -146,6 +147,20 @@ def test_storage_per_entry_expiry_origin_scope_and_option_a(tmp_path: Path):
     loaded = store_day1.load_dead_weekday_dates("TLV", max_age_days=7)
     assert loaded == {"BUD": {5: date(2026, 12, 1)}}
 
+    # max_age_days=0 disables negative-cache loading completely even when fresh entries exist.
+    assert store_day1.load_dead_weekday_dates("TLV", max_age_days=0) == {}
+
+    # Discovery cache retains airports within TTL and drops expired ones.
+    store_day1.save_run(
+        report,
+        {},
+        discovered_airport_dates={"ATH": date(2026, 12, 1), "BLQ": date(2026, 10, 1)},
+    )
+    assert store_day1.load_discovered_airport_dates("TLV", max_age_days=45) == {
+        "ATH": date(2026, 12, 1)
+    }
+    assert store_day1.load_discovered_airport_dates("TLV", max_age_days=0) == {}
+
     # Different origin does NOT reuse TLV's cache.
     assert store_day1.load_dead_weekday_dates("JFK", max_age_days=7) == {}
 
@@ -226,15 +241,28 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
         iaa_physical_only_airports=("RHO",),
         deals=(deal,),
         audits=(
-            TaskAudit("t1", "outbound", "CLJ", "2026-12-10", "ok", 3, 510.0),
+            TaskAudit(
+                "t1", "outbound", "CLJ", "2026-12-10", "ok", 3, 510.0, airport_quotes={"CLJ": 3}
+            ),
             TaskAudit("t2", "return", "BUD", "2026-12-12", "blocked", 0, 200.0, "HTTP 429"),
         ),
         source_counts={"kiwi_graphql": 1, "iaa_gov": 2},
+        coverage=CoverageSummary(
+            expected_slots=5,
+            queried=1,
+            empty=1,
+            skipped=1,
+            failed=1,
+            truncated=1,
+            skipped_airports=("BRI",),
+        ),
     )
     md = render_markdown_report(report)
     assert "[Book Return](https://example.com/ret?a=1&b=2)" in md
     assert "Book Outbound" not in md
     assert "`t2` [blocked]: HTTP 429" in md
+    assert "5 expected (queried=1, empty=1, skipped=1, failed=1, truncated=1)" in md
+    assert "Completely skipped airports:** BRI" in md
 
     await FileAndConsoleNotifier(tmp_path).send(report)
     assert (tmp_path / "2026-12-04.md").exists()
@@ -245,6 +273,8 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
     assert "Cluj & <Napoca>" in html_doc  # JSON-encoded in script payload
     assert "https://example.com/ret?a=1&b=2" in html_doc
     assert "HTTP 429" in html_doc
+    assert "Slot Coverage (airport × date × direction × window)" in html_doc
+    assert "Completely skipped airports (1)" in html_doc
 
     # Default Telegram message uses expandable blockquote for coverage.
     full_chunks = render_telegram_messages(report)
@@ -252,6 +282,7 @@ async def test_markdown_and_telegram_deals_escaping_and_oversized_chunking(tmp_p
     assert "<blockquote expandable>" in full_chunks[0]
     assert "<code>W6 123</code>" in full_chunks[0]
     assert "Book Ret</a>" in full_chunks[0]
+    assert "queried=1, empty=1, skipped=1, failed=1, truncated=1" in full_chunks[0]
 
     # Even with tiny max_chars=120, oversized deal blocks split cleanly and escape HTML.
     chunks = render_telegram_messages(report, max_chars=120)
@@ -495,6 +526,7 @@ def test_per_weekend_ranking_prevents_far_off_crowding_and_persists_all_offers(t
         "deals",
         "audits",
         "source_counts",
+        "coverage",
     }
     assert len(top_data["deals"]) == 4
 
@@ -512,10 +544,11 @@ def test_per_weekend_ranking_prevents_far_off_crowding_and_persists_all_offers(t
     assert sample["return_departure"] == "2027-02-06T20:00:00"
     assert sample["return_arrival"] == "2027-02-06T23:00:00"
     assert sample["nonstop"] is True
-    assert sample["booking_links"] == {
-        "outbound": "https://example.com/out/ATH/2027-02-04",
-        "return": "https://example.com/ret/ATH/2027-02-06",
-    }
+    assert sample["booking_links"]["outbound"] == "https://example.com/out/ATH/2027-02-04"
+    assert sample["booking_links"]["return"] == "https://example.com/ret/ATH/2027-02-06"
+    assert sample["booking_links"]["round_trip"].startswith(
+        "https://www.google.com/travel/flights/booking?tfs="
+    )
 
 
 def test_blackout_dates_drop_overlapping_deals_including_post_midnight_arrival():
@@ -756,10 +789,11 @@ def test_multileg_mixed_airline_full_offer_and_global_fallback_ranking():
     assert offer.return_airline == "U2"
     assert offer.outbound_arrival == datetime(2027, 2, 5, 2, 0)
     assert offer.return_arrival == datetime(2027, 2, 7, 1, 50)
-    assert offer.booking_links == {
-        "outbound": "https://example.com/out-lon",
-        "return": "https://example.com/ret-lon",
-    }
+    assert offer.booking_links["outbound"] == "https://example.com/out-lon"
+    assert offer.booking_links["return"] == "https://example.com/ret-lon"
+    assert offer.booking_links["round_trip"].startswith(
+        "https://www.google.com/travel/flights/booking?tfs="
+    )
 
 
 def test_per_weekend_prefers_distinct_metros_before_repeating_same_city():
@@ -841,3 +875,70 @@ def test_per_weekend_prefers_distinct_metros_before_repeating_same_city():
     deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, quotes)
     assert len(all_offers) == 3
     assert [d.destination_city for d in deals] == ["Athens", "Sofia"]
+
+
+def test_combined_round_trip_booking_link_in_deals_and_notifications():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"blackout_dates": []}
+    )
+    rules = load_baggage_rules(ROOT / "config" / "baggage_rules.toml")
+    windows = generate_pattern_windows(profile, date(2027, 2, 4), max_weekends=1)
+
+    out_q = Quote(
+        "outbound",
+        90.0,
+        "USD",
+        (
+            _leg(
+                "W6", "1560", "TLV", "WAW",
+                datetime(2027, 2, 4, 21, 0), datetime(2027, 2, 4, 23, 55),
+            ),
+        ),
+        "google_ssr",
+        booking_url="https://www.google.com/travel/flights/booking?tfs=OUT&hl=en&gl=US&curr=USD",
+    )
+    ret_q = Quote(
+        "return",
+        110.0,
+        "USD",
+        (
+            _leg(
+                "LO", "151", "WAW", "TLV",
+                datetime(2027, 2, 6, 23, 0), datetime(2027, 2, 7, 3, 45),
+            ),
+        ),
+        "google_ssr",
+        booking_url="https://www.google.com/travel/flights/booking?tfs=RET&hl=en&gl=US&curr=USD",
+    )
+
+    deals, all_offers = build_trip_deals_and_offers(profile, rules, windows, [out_q, ret_q])
+    assert len(deals) == 1
+    d = deals[0]
+    labels = [label for label, _ in d.booking_links]
+    assert labels == ["Round-Trip", "Outbound", "Return"]
+    rt_url = d.booking_links[0][1]
+    assert rt_url.startswith("https://www.google.com/travel/flights/booking?tfs=")
+    assert "&gl=US&curr=USD" in rt_url
+    assert all_offers[0].booking_links["round_trip"] == rt_url
+
+    report = DailyRunReport(
+        run_date=date(2026, 12, 9),
+        profile_name=profile.name,
+        origin="TLV",
+        currency="USD",
+        discovered_airports=("WAW",),
+        iaa_physical_only_airports=(),
+        deals=tuple(deals),
+        audits=(),
+        source_counts={"google_ssr": 1},
+    )
+    tg = render_telegram_messages(report)[0]
+    assert "Book Trip</a> · <a href=" in tg
+    assert "Book Out</a>" in tg
+    assert "Book Ret</a>" in tg
+
+    md = render_markdown_report(report)
+    assert f"[Book Round-Trip]({rt_url})" in md
+
+    html_doc = render_html_report(report)
+    assert '"label": "Book Trip"' in html_doc

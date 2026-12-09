@@ -106,14 +106,21 @@ class NullRunStore:
         del origin, max_age_days
         return {}
 
+    def load_discovered_airport_dates(
+        self, origin: str, max_age_days: int
+    ) -> dict[str, date]:
+        del origin, max_age_days
+        return {}
+
     def save_run(
         self,
         report: DailyRunReport,
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        discovered_airport_dates: dict[str, date] | None = None,
     ) -> None:
-        del report, dead_weekday_dates, full_offers
+        del report, dead_weekday_dates, full_offers, discovered_airport_dates
 
 
 class JsonRunStore:
@@ -128,7 +135,7 @@ class JsonRunStore:
     def load_dead_weekday_dates(
         self, origin: str, max_age_days: int
     ) -> dict[str, dict[int, date]]:
-        if not self._cache_path.exists():
+        if max_age_days <= 0 or not self._cache_path.exists():
             return {}
         now_day = self._today or date.today()
         try:
@@ -158,12 +165,53 @@ class JsonRunStore:
             logger.warning("Ignoring unreadable routes_cache.json: %s", exc)
             return {}
 
+    def load_discovered_airport_dates(
+        self, origin: str, max_age_days: int
+    ) -> dict[str, date]:
+        if max_age_days <= 0 or not self._cache_path.exists():
+            return {}
+        now_day = self._today or date.today()
+        try:
+            raw = json.loads(self._cache_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return {}
+            if str(raw.get("origin", "")).strip().upper() != origin.strip().upper():
+                return {}
+
+            loaded: dict[str, date] = {}
+            raw_dates = raw.get("discovered_airport_dates")
+            if isinstance(raw_dates, dict):
+                for code, iso_day in raw_dates.items():
+                    cleaned = str(code).strip().upper()
+                    if len(cleaned) != 3 or not cleaned.isalpha():
+                        continue
+                    seen_on = date.fromisoformat(str(iso_day))
+                    if (now_day - seen_on).days <= max_age_days:
+                        loaded[cleaned] = seen_on
+                return loaded
+
+            # Backwards compatibility with caches written before discovered_airport_dates existed.
+            updated_raw = raw.get("updated_date")
+            raw_airports = raw.get("discovered_airports") or []
+            if updated_raw and isinstance(raw_airports, list):
+                seen_on = date.fromisoformat(str(updated_raw))
+                if (now_day - seen_on).days <= max_age_days:
+                    for code in raw_airports:
+                        cleaned = str(code).strip().upper()
+                        if len(cleaned) == 3 and cleaned.isalpha():
+                            loaded[cleaned] = seen_on
+            return loaded
+        except Exception as exc:
+            logger.warning("Ignoring unreadable routes_cache.json: %s", exc)
+            return {}
+
     def save_run(
         self,
         report: DailyRunReport,
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        discovered_airport_dates: dict[str, date] | None = None,
     ) -> None:
         now_day = self._today or date.today()
         history_path = self._history_dir / f"{report.run_date.isoformat()}.json"
@@ -188,12 +236,17 @@ class JsonRunStore:
             for airport, wd_map in sorted(dead_weekday_dates.items())
             if wd_map
         }
-        cache_payload = {
+        cache_payload: dict[str, object] = {
             "updated_date": report.run_date.isoformat(),
             "origin": report.origin,
             "discovered_airports": list(report.discovered_airports),
             "dead_weekday_dates": serialized,
         }
+        if discovered_airport_dates is not None:
+            cache_payload["discovered_airport_dates"] = {
+                code: seen_on.isoformat()
+                for code, seen_on in sorted(discovered_airport_dates.items())
+            }
         _atomic_write_json(self._cache_path, cache_payload)
         _atomic_write_json(history_path, asdict(report))
 

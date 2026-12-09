@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from flight_engine.calendar_tasks import (
+    build_coverage_summary,
     build_search_tasks,
     generate_pattern_windows,
     weekend_key_for_return,
@@ -19,7 +20,9 @@ from flight_engine.config import (
     load_baggage_rules,
     load_profile,
 )
-from flight_engine.models import RouteHint
+from flight_engine.fetchers.kiwi_graphql import build_kiwi_batch_tasks
+from flight_engine.models import RouteHint, TaskAudit
+from flight_engine.storage import JsonRunStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,6 +47,7 @@ def test_load_tlv_profile_and_baggage_rules():
     assert profile.currency == "USD"
     assert profile.max_budget == 350.0
     assert profile.max_deals_per_weekend == 3
+    assert profile.negative_cache_days == 0
     assert profile.blackout_dates == [
         BlackoutDateRange(start=date(2027, 1, 14), end=date(2027, 1, 24))
     ]
@@ -271,3 +275,134 @@ def test_blackout_date_range_validation_and_max_weekends():
     sun_key = weekend_key_for_return(date(2027, 1, 10))
     mon_key = weekend_key_for_return(date(2027, 1, 11))
     assert sat_key == sun_key == mon_key
+
+
+def test_bri_deb_ias_planned_with_old_negative_cache_when_pruning_disabled(tmp_path: Path):
+    """Regression: full-coverage profile must plan BRI, DEB, IAS even with Dec 5 dead cache."""
+    import json
+
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    assert profile.negative_cache_days == 0
+
+    old_cache = {
+        "updated_date": "2026-12-07",
+        "origin": "TLV",
+        "discovered_airports": ["BRI", "DEB", "IAS", "ATH"],
+        "dead_weekday_dates": {
+            "BRI": {str(wd): "2026-12-05" for wd in (0, 2, 3, 4, 5, 6)},
+            "DEB": {str(wd): "2026-12-05" for wd in (0, 2, 3, 4, 5, 6)},
+            "IAS": {str(wd): "2026-12-05" for wd in (0, 2, 3, 4, 5, 6)},
+        },
+    }
+    (tmp_path / "routes_cache.json").write_text(json.dumps(old_cache), encoding="utf-8")
+
+    store = JsonRunStore(tmp_path, today=date(2026, 12, 8))
+    dead_dates = store.load_dead_weekday_dates(profile.origin, profile.negative_cache_days)
+    assert dead_dates == {}
+
+    hints = [RouteHint(airport=code, source="test") for code in ("ATH", "BRI", "DEB", "IAS")]
+    per_metro, windows = build_search_tasks(
+        profile,
+        hints,
+        start_date=date(2026, 12, 9),
+        dead_weekdays={k: set(v.keys()) for k, v in dead_dates.items()},
+    )
+    assert len(windows) == 80
+    batches = build_kiwi_batch_tasks(profile, per_metro)
+
+    for code in ("BRI", "DEB", "IAS"):
+        planned_slots = [
+            t
+            for t in batches
+            if code in (t.destinations if t.direction == "outbound" else t.origins)
+        ]
+        # 20 eligible weekends x 8 merged leg-slots = 160 slots per airport.
+        assert len(planned_slots) == 160
+
+
+def test_build_coverage_summary_counts_all_slot_states_per_airport():
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    hints = [
+        RouteHint(airport="ATH", source="test"),
+        RouteHint(airport="BRI", source="test"),
+        RouteHint(airport="DEB", source="test"),
+        RouteHint(airport="IAS", source="test"),
+    ]
+    expected, _ = build_search_tasks(
+        profile, hints, start_date=date(2026, 12, 9), dead_weekdays=None, max_weekends=1
+    )
+    # 4 airports x 8 merged leg-slots for 1 weekend = 32 expected slots.
+    # Prune IAS completely to test `skipped` + `skipped_airports`.
+    pruned, _ = build_search_tasks(
+        profile,
+        hints,
+        start_date=date(2026, 12, 9),
+        dead_weekdays={"IAS": {0, 2, 3, 4, 5, 6}},
+        max_weekends=1,
+    )
+    batches = build_kiwi_batch_tasks(profile, pruned, batch_size=5)
+    assert len(batches) == 8  # 3 airports fit in 1 batch per slot x 8 slots
+
+    audits: list[TaskAudit] = []
+    for idx, b in enumerate(batches):
+        if idx == 0:
+            # Batch ok: ATH has 2 quotes (queried), BRI & DEB have 0 quotes (empty).
+            audits.append(
+                TaskAudit(
+                    b.task_id,
+                    b.direction,
+                    b.metro_code,
+                    b.departure_date.isoformat(),
+                    "ok",
+                    quotes_found=2,
+                    airport_quotes={"ATH": 2, "BRI": 0, "DEB": 0},
+                )
+            )
+        elif idx == 1:
+            # Failed batch (blocked) -> 3 failed slots.
+            audits.append(
+                TaskAudit(
+                    b.task_id,
+                    b.direction,
+                    b.metro_code,
+                    b.departure_date.isoformat(),
+                    "blocked",
+                    detail="HTTP 429",
+                )
+            )
+        elif idx == 2:
+            # Truncated batch -> 3 truncated slots.
+            audits.append(
+                TaskAudit(
+                    b.task_id,
+                    b.direction,
+                    b.metro_code,
+                    b.departure_date.isoformat(),
+                    "truncated",
+                    quotes_found=45,
+                    airport_quotes={"ATH": 25, "BRI": 10, "DEB": 10},
+                )
+            )
+        else:
+            # Empty batch -> 3 empty slots each (5 * 3 = 15).
+            audits.append(
+                TaskAudit(
+                    b.task_id,
+                    b.direction,
+                    b.metro_code,
+                    b.departure_date.isoformat(),
+                    "empty",
+                    quotes_found=0,
+                    airport_quotes={"ATH": 0, "BRI": 0, "DEB": 0},
+                )
+            )
+
+    cov = build_coverage_summary(expected, audits, planned_tasks=batches)
+    assert cov.expected_slots == 32
+    assert cov.queried == 1
+    assert cov.empty == 17  # 2 from idx=0 + 15 from idx=3..7
+    assert cov.skipped == 8  # all 8 slots for IAS
+    assert cov.failed == 3
+    assert cov.truncated == 3
+    assert cov.queried + cov.empty + cov.skipped + cov.failed + cov.truncated == cov.expected_slots
+    assert cov.skipped_airports == ("IAS",)

@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from flight_engine.config import ProfileConfig, TravelPattern, clock_to_minutes
-from flight_engine.models import Direction, RouteHint, SearchTask
+from flight_engine.models import (
+    CoverageSummary,
+    Direction,
+    Quote,
+    RouteHint,
+    SearchTask,
+    TaskAudit,
+)
 
 _MINUTES_PER_DAY = 1440
+_HOUR_SPAN_RE = re.compile(r":(\d{1,2})-(\d{1,2})(?::|\b|$)")
 
 
 @dataclass(frozen=True)
@@ -217,3 +226,133 @@ def build_search_tasks(
             )
 
     return tasks, windows
+
+
+def build_coverage_summary(
+    expected_tasks: list[SearchTask],
+    audits: list[TaskAudit],
+    *,
+    planned_tasks: list[SearchTask] | None = None,
+    quotes: list[Quote] | None = None,
+) -> CoverageSummary:
+    """Count every expected (airport, date, direction, time-window) slot outcome."""
+    expected_slots: set[tuple[str, str, Direction, int, int]] = set()
+    expected_airports: set[str] = set()
+    for task in expected_tasks:
+        if task.direction == "round_trip":
+            continue
+        lo_h = task.earliest_dep_hour if task.earliest_dep_hour is not None else 0
+        hi_h = task.latest_dep_hour if task.latest_dep_hour is not None else 23
+        remote_codes = task.destinations if task.direction == "outbound" else task.origins
+        day_iso = task.departure_date.isoformat()
+        for code in remote_codes:
+            cleaned = code.strip().upper()
+            if len(cleaned) == 3 and cleaned.isalpha():
+                expected_slots.add((cleaned, day_iso, task.direction, lo_h, hi_h))
+                expected_airports.add(cleaned)
+
+    task_by_id: dict[str, SearchTask] = {t.task_id: t for t in expected_tasks}
+    if planned_tasks:
+        for t in planned_tasks:
+            task_by_id[t.task_id] = t
+
+    audits_by_slot: dict[tuple[str, str, Direction, int, int], list[TaskAudit]] = {}
+    for audit in audits:
+        if audit.direction == "round_trip" or audit.target == "REGION":
+            continue
+        task = task_by_id.get(audit.task_id)
+        if audit.airport_quotes:
+            airports = tuple(
+                c.strip().upper()
+                for c in audit.airport_quotes
+                if len(c.strip()) == 3 and c.strip().isalpha()
+            )
+        elif task is not None:
+            raw_codes = task.destinations if task.direction == "outbound" else task.origins
+            airports = tuple(
+                c.strip().upper()
+                for c in raw_codes
+                if len(c.strip()) == 3 and c.strip().isalpha()
+            )
+        else:
+            airports = tuple(
+                c.strip().upper()
+                for c in audit.target.split(",")
+                if len(c.strip()) == 3 and c.strip().isalpha()
+            )
+        if not airports:
+            continue
+
+        if task is not None:
+            lo_h = task.earliest_dep_hour if task.earliest_dep_hour is not None else 0
+            hi_h = task.latest_dep_hour if task.latest_dep_hour is not None else 23
+        else:
+            m = _HOUR_SPAN_RE.search(audit.task_id)
+            if not m:
+                continue
+            lo_h, hi_h = int(m.group(1)), int(m.group(2))
+
+        for code in airports:
+            audits_by_slot.setdefault(
+                (code, audit.departure_date, audit.direction, lo_h, hi_h), []
+            ).append(audit)
+
+    quote_hours_by_key: dict[tuple[str, str, Direction], list[int]] = {}
+    if quotes is not None:
+        for q in quotes:
+            if not q.legs or q.direction == "round_trip":
+                continue
+            remote = q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
+            dep_dt = q.legs[0].departure_local
+            quote_hours_by_key.setdefault(
+                (remote.strip().upper(), dep_dt.date().isoformat(), q.direction), []
+            ).append(dep_dt.hour)
+
+    queried = 0
+    empty = 0
+    skipped = 0
+    failed = 0
+    truncated = 0
+    active_airports: set[str] = set()
+
+    for slot in sorted(expected_slots):
+        ap, day_iso, direction, lo_h, hi_h = slot
+        covering = audits_by_slot.get(slot)
+        if not covering:
+            skipped += 1
+            continue
+        active_airports.add(ap)
+        if any(a.status == "truncated" for a in covering):
+            truncated += 1
+        elif any(a.status in ("blocked", "error") for a in covering):
+            failed += 1
+        else:
+            if any(ap in a.airport_quotes for a in covering):
+                ap_q = sum(a.airport_quotes.get(ap, 0) for a in covering)
+            elif quotes is not None:
+                ap_q = sum(
+                    1
+                    for h in quote_hours_by_key.get((ap, day_iso, direction), ())
+                    if lo_h <= h <= hi_h
+                )
+            else:
+                ap_q = (
+                    sum(a.quotes_found for a in covering)
+                    if any(a.status == "ok" for a in covering)
+                    else 0
+                )
+            if ap_q > 0:
+                queried += 1
+            else:
+                empty += 1
+
+    skipped_airports = tuple(sorted(expected_airports - active_airports))
+    return CoverageSummary(
+        expected_slots=len(expected_slots),
+        queried=queried,
+        empty=empty,
+        skipped=skipped,
+        failed=failed,
+        truncated=truncated,
+        skipped_airports=skipped_airports,
+    )

@@ -494,6 +494,11 @@ class KiwiQuoteFetcher:
                 task.task_id,
             )
 
+        airport_counts: dict[str, int] = {
+            c.strip().upper(): 0
+            for c in remote_codes
+            if c.strip() and c.strip().upper() != "REGION"
+        }
         quotes: list[Quote] = []
         for itin in itineraries:
             if not isinstance(itin, dict):
@@ -585,6 +590,7 @@ class KiwiQuoteFetcher:
                     booking_url=booking_url,
                 )
             )
+            airport_counts[remote] = airport_counts.get(remote, 0) + 1
 
         if is_truncated:
             return quotes, TaskAudit(
@@ -599,6 +605,7 @@ class KiwiQuoteFetcher:
                     f"Kiwi returned {len(itineraries)} raw itineraries "
                     f"(>= {self._split_threshold} cap)"
                 ),
+                airport_quotes=airport_counts,
             )
 
         status = "ok" if quotes else "empty"
@@ -610,4 +617,5 @@ class KiwiQuoteFetcher:
             status=status,
             quotes_found=len(quotes),
             elapsed_ms=elapsed,
+            airport_quotes=airport_counts,
         )

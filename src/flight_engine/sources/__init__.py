@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from flight_engine.config import ProfileConfig
@@ -20,11 +21,14 @@ from flight_engine.sources.kiwi_graphql import KiwiGraphqlSource
 
 logger = logging.getLogger(__name__)
 
+_NON_LIVE_SOURCES = frozenset({"seed_config", "routes_cache"})
+
 __all__ = [
     "DiscoveryResult",
     "IaaGovSource",
     "KiwiGraphqlSource",
     "RyanairFaresSource",
+    "StaticAirportsSource",
     "WizzMapSource",
     "airport_city",
     "airport_country",
@@ -44,24 +48,70 @@ class DiscoveryResult:
     iaa_physical_only_airports: tuple[str, ...]
     source_counts: dict[str, int]
     source_errors: dict[str, str]
+    live_airports: tuple[str, ...] = ()
 
 
-def default_route_sources(profile: ProfileConfig) -> list[RouteSource]:
+class StaticAirportsSource:
+    """Zero-network RouteSource backed by config seed_airports or cached discoveries."""
+
+    def __init__(self, name: str, airports: Sequence[str]) -> None:
+        self.name = name
+        self._airports = tuple(
+            sorted(
+                {
+                    code.strip().upper()
+                    for code in airports
+                    if len(code.strip()) == 3 and code.strip().isalpha()
+                }
+            )
+        )
+
+    async def discover(self, origin: str, horizon_days: int) -> list[RouteHint]:
+        del horizon_days
+        origin_code = origin.strip().upper()
+        return [
+            RouteHint(airport=code, source=self.name)
+            for code in self._airports
+            if code != origin_code
+        ]
+
+
+def default_route_sources(
+    profile: ProfileConfig,
+    *,
+    cached_airports: Sequence[str] | None = None,
+) -> list[RouteSource]:
     """Build the default free Phase-1 route discovery source stack."""
-    return [
-        KiwiGraphqlSource(regions=profile.regions, max_stops=profile.max_stops),
+    sources: list[RouteSource] = [
+        KiwiGraphqlSource(
+            regions=profile.regions,
+            include_countries=profile.include_countries,
+            exclude_countries=profile.exclude_countries,
+            max_stops=profile.max_stops,
+        ),
         IaaGovSource(),
         WizzMapSource(),
         RyanairFaresSource(),
     ]
+    if profile.seed_airports:
+        sources.append(StaticAirportsSource("seed_config", profile.seed_airports))
+    if cached_airports:
+        sources.append(StaticAirportsSource("routes_cache", cached_airports))
+    return sources
 
 
 async def discover_all_routes(
     profile: ProfileConfig,
     sources: list[RouteSource] | None = None,
+    *,
+    cached_airports: Sequence[str] | None = None,
 ) -> DiscoveryResult:
     """Run all RouteSources concurrently, filter by profile geography, and report coverage."""
-    active_sources = sources if sources is not None else default_route_sources(profile)
+    active_sources = (
+        sources
+        if sources is not None
+        else default_route_sources(profile, cached_airports=cached_airports)
+    )
     horizon_days = profile.horizon_months * 30 + 2
 
     raw_results = await asyncio.gather(
@@ -73,7 +123,8 @@ async def discover_all_routes(
     source_counts: dict[str, int] = {}
     source_errors: dict[str, str] = {}
     iaa_airports: set[str] = set()
-    other_airports: set[str] = set()
+    live_other_airports: set[str] = set()
+    all_discovered: set[str] = set()
 
     for src, result in zip(active_sources, raw_results, strict=True):
         if isinstance(result, BaseException):
@@ -89,17 +140,20 @@ async def discover_all_routes(
         eligible_hints.extend(kept)
         for h in kept:
             code = h.airport.strip().upper()
+            all_discovered.add(code)
             if src.name == "iaa_gov":
                 iaa_airports.add(code)
-            else:
-                other_airports.add(code)
+            elif src.name not in _NON_LIVE_SOURCES:
+                live_other_airports.add(code)
 
-    all_airports = tuple(sorted(iaa_airports | other_airports))
-    iaa_only = tuple(sorted(iaa_airports - other_airports))
+    all_airports = tuple(sorted(all_discovered))
+    live_airports = tuple(sorted(iaa_airports | live_other_airports))
+    iaa_only = tuple(sorted(iaa_airports - live_other_airports))
     return DiscoveryResult(
         hints=tuple(eligible_hints),
         airports=all_airports,
         iaa_physical_only_airports=iaa_only,
         source_counts=source_counts,
         source_errors=source_errors,
+        live_airports=live_airports,
     )

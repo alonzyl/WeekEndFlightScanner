@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from flight_engine.calendar_tasks import PatternWindow, weekend_key_for_return
 from flight_engine.config import BaggageRulesConfig, ProfileConfig, clock_to_minutes
+from flight_engine.fetchers.google_ssr import build_booking_url
 from flight_engine.models import FlightLeg, FullOffer, Quote, TripDeal
 from flight_engine.sources.geo import airport_city, airport_timezone
 
@@ -131,6 +133,28 @@ class _CandidateRecord:
     return_arrival: datetime
     outbound_booking_url: str
     return_booking_url: str
+    round_trip_booking_url: str = ""
+
+
+def _build_round_trip_url(out_q: Quote, ret_q: Quote, profile: ProfileConfig) -> str:
+    """Build a combined Google Flights round-trip booking deep link for paired quotes."""
+    if not (
+        out_q.booking_url
+        and ret_q.booking_url
+        and all(leg.carrier and leg.flight_number for leg in out_q.legs)
+        and all(leg.carrier and leg.flight_number for leg in ret_q.legs)
+    ):
+        return ""
+    gl = parse_qs(urlsplit(out_q.booking_url).query).get("gl", ["IL"])[0] or "IL"
+    return build_booking_url(
+        out_q.legs,
+        return_legs=ret_q.legs,
+        is_one_way=False,
+        adults=profile.adults,
+        cabin=profile.cabin,
+        currency=profile.currency.upper(),
+        gl=gl,
+    )
 
 
 def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
@@ -140,6 +164,12 @@ def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
         if d.outbound.carrier == d.inbound.carrier
         else f"{d.outbound.carrier}/{d.inbound.carrier}"
     )
+    offer_links: dict[str, str] = {
+        "outbound": rec.outbound_booking_url,
+        "return": rec.return_booking_url,
+    }
+    if rec.round_trip_booking_url:
+        offer_links["round_trip"] = rec.round_trip_booking_url
     return FullOffer(
         outbound_date=d.outbound.departure_local.date(),
         return_date=d.inbound.departure_local.date(),
@@ -158,10 +188,7 @@ def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
         return_departure=d.inbound.departure_local,
         return_arrival=rec.return_arrival,
         nonstop=rec.nonstop,
-        booking_links={
-            "outbound": rec.outbound_booking_url,
-            "return": rec.return_booking_url,
-        },
+        booking_links=offer_links,
         pattern_name=d.pattern_name,
         usable_hours=d.usable_hours,
         score=d.score,
@@ -269,9 +296,11 @@ def build_trip_deals_and_offers(
 
                     tol_used = max(out_tol, ret_tol)
                     dest_airports = tuple(sorted({out_last.destination, ret_first.origin}))
+                    round_trip_url = _build_round_trip_url(out_q, ret_q, profile)
                     booking_links = tuple(
                         (label, url)
                         for label, url in (
+                            ("Round-Trip", round_trip_url),
                             ("Outbound", out_q.booking_url),
                             ("Return", ret_q.booking_url),
                         )
@@ -309,6 +338,7 @@ def build_trip_deals_and_offers(
                             return_arrival=ret_last.arrival_local,
                             outbound_booking_url=out_q.booking_url,
                             return_booking_url=ret_q.booking_url,
+                            round_trip_booking_url=round_trip_url,
                         )
                     )
 
