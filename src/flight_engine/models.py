@@ -167,6 +167,7 @@ class DailyRunReport:
     audits: tuple[TaskAudit, ...]
     source_counts: dict[str, int]
     coverage: CoverageSummary | None = None
+    source_errors: dict[str, str] = field(default_factory=dict)
 
 
 class RouteSource(Protocol):

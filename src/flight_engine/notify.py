@@ -99,6 +99,14 @@ def render_markdown_report(report: DailyRunReport) -> str:
             f"- **Discovered airports:** {len(report.discovered_airports)}",
             "- **Source counts:** "
             + ", ".join(f"`{k}`={v}" for k, v in sorted(report.source_counts.items())),
+            *(
+                [
+                    "- **Source errors:** "
+                    + "; ".join(f"`{k}`: {v}" for k, v in sorted(report.source_errors.items()))
+                ]
+                if report.source_errors
+                else []
+            ),
             f"- **Planned tasks:** {len(report.audits)} "
             f"(ok={counts['ok']}, empty={counts['empty']}, "
             f"truncated={counts['truncated']}, "
