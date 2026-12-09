@@ -206,6 +206,7 @@ async def run_engine(
             deals=(),
             audits=(),
             source_counts=discovery.source_counts,
+            source_errors=discovery.source_errors,
         )
 
     # Phase 2: Smart async queue with selected fetcher(s)
@@ -277,6 +278,7 @@ async def run_engine(
         audits=tuple(audits),
         source_counts=discovery.source_counts,
         coverage=coverage,
+        source_errors=discovery.source_errors,
     )
 
     if not is_capped:
