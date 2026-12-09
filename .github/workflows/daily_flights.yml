@@ -1,9 +1,6 @@
 name: Daily Flight Discovery
 
 on:
-  schedule:
-    # 03:17 UTC daily (05:17 IST / 06:17 IDT) — off the top of the hour to avoid cron delays
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       max_weekends:
