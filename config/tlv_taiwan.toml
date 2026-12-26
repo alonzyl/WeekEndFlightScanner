@@ -1,0 +1,53 @@
+# Flight Discovery Engine profile — Israel (TLV) to Taiwan (Oct–Dec 2027).
+name = "tlv-taiwan-oct-dec"
+origin = "TLV"
+regions = []
+include_countries = ["TW"]
+exclude_countries = ["IL"]
+
+date_start = "2027-10-01"
+date_end = "2027-12-31"
+all_week = true
+min_nights = 14
+max_nights = 21
+adults = 1
+cabin = "economy"
+max_stops = 1
+currency = "USD"
+preferred_budget = 1200.0
+max_budget = 1500.0
+exceptional_price = 1500.0
+exceptional_budget = 1500.0
+baggage = "personal_item"
+
+allow_mixed_airlines = true
+allow_same_city_airports = true
+tolerance_minutes = 120
+
+price_weight = 0.70
+time_weight = 0.30
+
+fetcher = "kiwi"
+
+save_history = true
+data_dir = "data/tlv_taiwan"
+report_dir = "reports/tlv_taiwan"
+negative_cache_days = 0
+discovery_cache_days = 45
+
+seed_airports = ["TPE", "KHH", "TSA", "RMQ"]
+legacy_rt_hubs = ["TPE", "KHH"]
+top_deals_limit = 30
+cheap_deals_limit = 30
+max_deals_per_destination = 0
+max_deals_per_weekend = 3
+
+[rate_limit]
+concurrency = 3
+min_interval_seconds = 1.4
+jitter_seconds = 0.5
+cooldown_seconds = 180.0
+max_retries = 2
+
+[metro_groups]
+TPE = ["TPE", "TSA"]

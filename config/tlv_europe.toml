@@ -5,14 +5,20 @@ regions = ["EU"]
 include_countries = ["CY", "GE", "AZ", "AM"]
 exclude_countries = ["IL"]
 
-horizon_months = 5
+horizon_months = 6
 all_week = true
+min_nights = 2
+max_nights = 7
 adults = 1
 cabin = "economy"
 max_stops = 0
 currency = "USD"
 preferred_budget = 300.0
 max_budget = 350.0
+exceptional_price = 150.0
+exceptional_budget = 500.0
+exceptional_discount_pct = 35.0
+new_low_discount_pct = 20.0
 baggage = "personal_item" # "personal_item" | "cabin_bag"
 
 allow_mixed_airlines = true
@@ -61,14 +67,20 @@ seed_airports = [
   "TBS", "BUS", "KUT", "GYD", "EVN",
 ]
 top_deals_limit = 25
+cheap_deals_limit = 30
 max_deals_per_destination = 2
 max_deals_per_weekend = 3
+
+# Cloud-safe direct airline fare fetchers merged with Kiwi (keeps cheaper price per flight).
+direct_airlines = ["ryanair", "easyjet"]
 
 # Legacy full-service hubs where standalone one-ways can be pricier than packaged round-trips.
 legacy_rt_hubs = [
   "FRA", "MUC", "ZRH", "VIE", "CDG", "AMS", "LHR",
   "MAD", "FCO", "WAW", "OTP", "PRG", "ATH", "BRU", "LIS",
 ]
+rt_sample_nights = [3, 5]
+rt_step_days = 7
 
 [rate_limit]
 concurrency = 3

@@ -24,7 +24,7 @@ _HOUR_SPAN_RE = re.compile(r":(\d{1,2})-(\d{1,2})(?::|\b|$)")
 class PatternWindow:
     """One concrete calendar occurrence of a configured travel pattern."""
 
-    pattern: TravelPattern
+    pattern: TravelPattern | None
     outbound_date: date
     return_date: date  # Nominal return evening date (e.g. Saturday or Sunday)
     unrestricted: bool = False
@@ -43,11 +43,16 @@ def generate_pattern_windows(
     max_weekends: int | None = None,
 ) -> list[PatternWindow]:
     """Generate every concrete (outbound_date, return_date) window across the rolling horizon."""
-    end_date = start_date + timedelta(days=profile.horizon_months * 30 + 2)
+    eff_start = max(start_date, profile.date_start) if profile.date_start else start_date
+    end_date = (
+        profile.date_end
+        if profile.date_end is not None
+        else start_date + timedelta(days=profile.horizon_months * 30 + 2)
+    )
     windows: list[PatternWindow] = []
     seen_week_keys: set[tuple[int, int]] = set()
 
-    cur = start_date
+    cur = eff_start
     while cur <= end_date:
         wd = cur.weekday()
         for pat in profile.patterns:
@@ -166,23 +171,44 @@ def build_search_tasks(
         )
 
     for metro, codes in targets.items():
+        if profile.rt_only:
+            continue
         if profile.all_week:
-            if max_weekends is not None and not windows:
+            if max_weekends is not None and profile.patterns and not windows:
                 continue
+            eff_start = max(start_date, profile.date_start) if profile.date_start else start_date
             # Extend by +1 day past the horizon end so post-midnight returns on the final
             # weekend (return_date == horizon_end) are still queried.
-            end = start_date + timedelta(days=profile.horizon_months * 30 + 3)
-            if max_weekends is not None:
-                end = max(w.return_date for w in windows) + timedelta(days=1)
-            for offset in range((end - start_date).days + 1):
-                day = start_date + timedelta(days=offset)
+            end = (
+                profile.date_end
+                if profile.date_end is not None
+                else start_date + timedelta(days=profile.horizon_months * 30 + 3)
+            )
+            if max_weekends is not None and windows:
+                cap_end = max(w.return_date for w in windows) + timedelta(days=1)
+                end = min(end, cap_end) if profile.date_end is not None else cap_end
+            elif max_weekends is not None:
+                cap_end = eff_start + timedelta(days=max_weekends * 7 + profile.max_nights)
+                end = min(end, cap_end) if profile.date_end is not None else cap_end
+            last_out = (
+                end - timedelta(days=profile.min_nights)
+                if profile.date_end is not None
+                else end - timedelta(days=1)
+            )
+            first_ret = (
+                eff_start + timedelta(days=profile.min_nights)
+                if profile.date_end is not None
+                else eff_start + timedelta(days=1)
+            )
+            for offset in range((end - eff_start).days + 1):
+                day = eff_start + timedelta(days=offset)
                 if _is_pruned(codes, day.weekday()) or any(
                     b.overlaps(day, day) for b in profile.blackout_dates
                 ):
                     continue
-                if day < end:
+                if day <= last_out:
                     ow_spans["outbound", metro, day] = [(0, 23)]
-                if day > start_date:
+                if day >= first_ret:
                     ow_spans["return", metro, day] = [(0, 23)]
             continue
         for win in windows:

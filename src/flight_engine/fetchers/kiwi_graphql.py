@@ -476,7 +476,7 @@ def weekday_hub_checks(
     best: dict[tuple[str, int, int], tuple[float, date, date]] = {}
     for (code, day), price in outbound.items():
         year, week, _ = day.isocalendar()
-        for nights in range(2, 8):
+        for nights in range(profile.min_nights, profile.max_nights + 1):
             back = day + timedelta(days=nights)
             if (code, back) not in inbound or (code, day, back) in covered:
                 continue
@@ -505,6 +505,95 @@ def weekday_hub_checks(
         )
         for (code, _, _), (_, day, back) in sorted(best.items())
     ]
+
+
+def build_kiwi_direct_rt_tasks(
+    profile: ProfileConfig,
+    start_date: date,
+    *,
+    max_weekends: int | None = None,
+    already_planned: list[SearchTask] | None = None,
+    batch_size: int | None = None,
+) -> list[SearchTask]:
+    """Build direct Kiwi round-trip tasks across seed_airports (rt_only) or legacy_rt_hubs."""
+    if not profile.rt_only and not profile.rt_sample_nights:
+        return []
+    raw_airports = profile.seed_airports if profile.rt_only else profile.legacy_rt_hubs
+    airports = sorted(
+        {
+            code.strip().upper()
+            for code in raw_airports
+            if code.strip() and code.strip().upper() != profile.origin.upper()
+        }
+    )
+    if not airports:
+        return []
+
+    sample_nights = profile.rt_sample_nights or [
+        n
+        for n in (profile.min_nights, (profile.min_nights + profile.max_nights) // 2)
+        if profile.min_nights <= n <= profile.max_nights
+    ]
+    sample_nights = sorted(set(sample_nights))
+    if not sample_nights:
+        return []
+
+    horizon_end = start_date + timedelta(days=profile.horizon_months * 30 + 2)
+    if max_weekends is not None:
+        horizon_end = min(
+            horizon_end, start_date + timedelta(days=max_weekends * 7 + max(sample_nights))
+        )
+
+    covered = {
+        (code.strip().upper(), t.departure_date, t.return_date)
+        for t in (already_planned or ())
+        for code in t.destinations
+        if t.direction == "round_trip"
+    }
+
+    step = max(1, profile.rt_step_days)
+    # 1-stop round-trips easily hit Kiwi's 50-result cap per airport; keep them 1 airport per query.
+    default_batch = 1 if profile.max_stops > 0 else _KIWI_DEFAULT_BATCH_SIZE
+    size = max(1, batch_size if batch_size is not None else default_batch)
+    tasks: list[SearchTask] = []
+    dep = start_date
+    while dep <= horizon_end:
+        for nights in sample_nights:
+            ret = dep + timedelta(days=nights)
+            if ret > horizon_end:
+                continue
+            if any(b.overlaps(dep, ret) for b in profile.blackout_dates):
+                continue
+            uncovered = [a for a in airports if (a, dep, ret) not in covered]
+            if not uncovered:
+                continue
+            out_start = datetime.combine(dep, dt_time.min)
+            out_end = datetime.combine(dep, dt_time(23, 59, 59))
+            ret_start = datetime.combine(ret, dt_time.min)
+            ret_end = datetime.combine(ret, dt_time(23, 59, 59))
+            for batch_idx, i in enumerate(range(0, len(uncovered), size)):
+                chunk = tuple(uncovered[i : i + size])
+                tasks.append(
+                    SearchTask(
+                        task_id=f"kiwi:drt:{dep.isoformat()}_{ret.isoformat()}:b{batch_idx}",
+                        direction="round_trip",
+                        origins=(profile.origin,),
+                        destinations=chunk,
+                        departure_date=dep,
+                        return_date=ret,
+                        metro_code=",".join(chunk),
+                        currency=profile.currency,
+                        max_stops=profile.max_stops,
+                        adults=profile.adults,
+                        cabin=profile.cabin,
+                        outbound_window_start=out_start,
+                        outbound_window_end=out_end,
+                        return_window_start=ret_start,
+                        return_window_end=ret_end,
+                    )
+                )
+        dep += timedelta(days=step)
+    return tasks
 
 
 def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
@@ -543,6 +632,10 @@ def split_kiwi_task(task: SearchTask) -> list[SearchTask]:
         return subtasks
 
     if task.direction == "round_trip":
+        # Kiwi already sorts by PRICE (top 50 cheapest); hour-splitting 1-stop RTs explodes into
+        # hundreds of sub-queries per airport and times out GitHub Actions.
+        if task.max_stops > 0:
+            return []
         if (
             task.outbound_window_start is not None
             and task.outbound_window_end is not None

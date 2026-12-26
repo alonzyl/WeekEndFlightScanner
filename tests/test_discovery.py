@@ -60,7 +60,8 @@ def test_overnight_and_history_thresholds(tmp_path):
     def compare(price):
         return scan.compare("PRG", "PRG", thu, sun, price)["exceptional_reason"]
 
-    assert compare(100) is None
+    assert compare(151) is None
+    assert compare(150) == "under_threshold"
     key = next(iter(scan.prices))
     scan.history[key] = [600] * 6
     assert compare(300) is None
@@ -110,8 +111,8 @@ def test_history_and_weekdays(tmp_path):
         return build_trip_deals_and_offers(p, RULES, [], pair(MON, price), discovery=scan)[0]
 
     assert not run(700) and 700 in scan.prices.values()
-    assert not run(100)
-    (deal,) = run(99)
+    assert not run(151)
+    (deal,) = run(150)
     assert deal.insights["match"] == "exceptional" and deal.insights["vacation_days"] == 4
     scan.history = {key: [700] * 7 for key in scan.prices}
     assert run(420)[0].insights["discount_pct"] == 40
@@ -143,7 +144,14 @@ async def test_daily_run(tmp_path, monkeypatch):
     from flight_engine import cli
     from flight_engine.intelligence import Discovery
 
-    p = P.model_copy(update={"data_dir": str(tmp_path), "report_dir": str(tmp_path / "reports")})
+    p = P.model_copy(
+        update={
+            "data_dir": str(tmp_path),
+            "report_dir": str(tmp_path / "reports"),
+            "direct_airlines": [],
+            "rt_sample_nights": [],
+        }
+    )
     p.rate_limit = P.rate_limit.model_copy(update={"min_interval_seconds": 0, "jitter_seconds": 0})
 
     class Day(date):
@@ -549,7 +557,7 @@ def test_notify_renders_insights_and_search_stats(tmp_path):
     html_doc = render_html_report(report)
     tg = "\n".join(render_telegram_messages(report))
     for rendered in (md, html_doc, tg):
-        assert "exceptional (under $100)" in rendered
+        assert "exceptional (cheap fare)" in rendered
         assert "flexible" in rendered
         assert "Outside thu outbound" in rendered
         assert "vac day" in rendered

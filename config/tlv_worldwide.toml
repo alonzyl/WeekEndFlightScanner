@@ -1,0 +1,73 @@
+# Worldwide Cheap-Flight Deals profile — curated dream destinations, 1-stop allowed, 5-14 nights.
+name = "tlv-worldwide-deals"
+origin = "TLV"
+regions = []
+include_countries = []
+exclude_countries = ["IL"]
+
+horizon_months = 9
+all_week = true
+min_nights = 5
+max_nights = 14
+adults = 1
+cabin = "economy"
+max_stops = 1
+currency = "USD"
+preferred_budget = 550.0
+max_budget = 700.0
+exceptional_price = 550.0
+exceptional_budget = 850.0
+exceptional_discount_pct = 35.0
+new_low_discount_pct = 20.0
+baggage = "personal_item"
+
+allow_mixed_airlines = true
+allow_same_city_airports = true
+tolerance_minutes = 120
+
+price_weight = 0.75
+time_weight = 0.25
+
+fetcher = "kiwi"
+save_history = true
+data_dir = "data/worldwide"
+report_dir = "reports/worldwide"
+negative_cache_days = 0
+discovery_cache_days = 45
+
+top_deals_limit = 30
+cheap_deals_limit = 30
+max_deals_per_destination = 2
+max_deals_per_weekend = 0
+
+# Direct round-trip scanning only (avoids overpriced long-haul one-ways and keeps scans fast).
+rt_only = true
+rt_sample_nights = [7, 10, 14]
+rt_step_days = 7
+
+# Curated 30 worldwide dream destinations (US, Canada, Asia, Middle East, Indian Ocean, Islands).
+seed_airports = [
+  # US & Canada
+  "JFK", "EWR", "MIA", "LAX", "SFO", "BOS", "ORD", "YYZ", "YUL",
+  # Asia
+  "BKK", "HKT", "NRT", "HND", "KIX", "DPS", "SGN", "HAN", "SIN", "ICN", "HKG",
+  # Middle East & Indian Ocean
+  "DXB", "AUH", "MLE", "SEZ", "MRU",
+  # Atlantic & North Islands
+  "TFS", "LPA", "ACE", "KEF", "FNC",
+]
+
+[rate_limit]
+concurrency = 3
+min_interval_seconds = 1.0
+jitter_seconds = 0.4
+cooldown_seconds = 180.0
+max_retries = 2
+
+[metro_groups]
+NYC = ["JFK", "EWR"]
+TYO = ["NRT", "HND"]
+
+[[blackout_dates]]
+start = "2027-01-14"
+end = "2027-01-24"

@@ -170,6 +170,7 @@ class DailyRunReport:
     audits: tuple[TaskAudit, ...]
     source_counts: dict[str, int]
     coverage: CoverageSummary | None = None
+    cheap_deals: tuple[TripDeal, ...] = ()
 
 
 class RouteSource(Protocol):

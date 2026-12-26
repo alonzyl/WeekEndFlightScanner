@@ -3,8 +3,22 @@ name: Daily Flight Discovery
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "Which profile(s) to scan: europe, worldwide, or both"
+        required: false
+        default: "europe"
+        type: choice
+        options:
+          - europe
+          - worldwide
+          - both
+      delta_only:
+        description: "Telegram: only send newly dropped cheap deals (skip repeat alerts)"
+        required: false
+        default: false
+        type: boolean
       max_weekends:
-        description: "Optional weekend cap for quick manual tests (positive integer, leave blank for full 5 months)"
+        description: "Optional weekend cap for quick manual tests (positive integer, leave blank for full horizon)"
         required: false
         default: ""
 
@@ -30,17 +44,29 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          PROFILE: ${{ inputs.profile || 'europe' }}
+          DELTA_ONLY: ${{ inputs.delta_only }}
           MAX_WEEKENDS: ${{ inputs.max_weekends }}
         run: |
-          ARGS=("--config" "config/tlv_europe.toml" "--fetcher" "kiwi")
+          COMMON_ARGS=("--fetcher" "kiwi")
+          if [ "$DELTA_ONLY" = "true" ]; then
+            COMMON_ARGS+=("--delta-only")
+          fi
           if [ -n "$MAX_WEEKENDS" ]; then
             if [[ ! "$MAX_WEEKENDS" =~ ^[1-9][0-9]*$ ]]; then
               echo "Invalid max_weekends: must be a positive integer" >&2
               exit 1
             fi
-            ARGS+=("--max-weekends" "$MAX_WEEKENDS")
+            COMMON_ARGS+=("--max-weekends" "$MAX_WEEKENDS")
           fi
-          flight-engine run "${ARGS[@]}"
+
+          if [ "$PROFILE" = "europe" ] || [ "$PROFILE" = "both" ]; then
+            flight-engine run --config config/tlv_europe.toml "${COMMON_ARGS[@]}"
+          fi
+          if [ "$PROFILE" = "worldwide" ] || [ "$PROFILE" = "both" ]; then
+            flight-engine run --config config/tlv_worldwide.toml "${COMMON_ARGS[@]}"
+          fi
 
       - name: Commit Option B history & route cache (uncapped runs only)
         if: ${{ inputs.max_weekends == '' }}
@@ -59,7 +85,7 @@ jobs:
                 exit 1
               fi
             fi
-          done < <(git diff --cached --no-renames --name-status -- data/history/)
+          done < <(git diff --cached --no-renames --name-status -- data/history/ data/worldwide/history/)
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily flight discovery snapshot $TODAY_UTC"
             git push
@@ -71,6 +97,8 @@ jobs:
         with:
           name: flight-report
           path: |
+            reports/**/*.md
+            reports/**/*.html
             reports/*.md
             reports/*.html
           retention-days: 14

@@ -227,7 +227,9 @@ def test_post_midnight_return_disabled_and_morning_cap_and_no_same_city():
 
 
 def test_five_month_horizon_window_count():
-    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"horizon_months": 5}
+    )
     no_blackouts = profile.model_copy(update={"blackout_dates": []})
     windows_all = generate_pattern_windows(no_blackouts, start_date=date(2026, 12, 4))
     # ~21 weekends x 4 patterns = ~84 pattern occurrences
@@ -282,7 +284,9 @@ def test_bri_deb_ias_planned_with_old_negative_cache_when_pruning_disabled(tmp_p
     """Regression: full-coverage profile must plan BRI, DEB, IAS even with Dec 5 dead cache."""
     import json
 
-    profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    profile = load_profile(ROOT / "config" / "tlv_europe.toml").model_copy(
+        update={"horizon_months": 5}
+    )
     assert profile.negative_cache_days == 0
 
     old_cache = {
@@ -408,3 +412,48 @@ def test_build_coverage_summary_counts_all_slot_states_per_airport():
     assert cov.truncated == 3
     assert cov.queried + cov.empty + cov.skipped + cov.failed + cov.truncated == cov.expected_slots
     assert cov.skipped_airports == ("IAS",)
+
+
+def test_tlv_taiwan_profile_fixed_date_range_and_validation():
+    profile = load_profile(ROOT / "config" / "tlv_taiwan.toml")
+    assert profile.origin == "TLV"
+    assert profile.include_countries == ["TW"]
+    assert profile.date_start == date(2027, 10, 1)
+    assert profile.date_end == date(2027, 12, 31)
+    assert profile.min_nights == 14
+    assert profile.max_nights == 21
+    assert profile.max_stops == 1
+    assert profile.max_budget == 1500.0
+    assert profile.data_dir != "data"
+    assert profile.report_dir != "reports"
+
+    hints = [RouteHint(airport=code, source="seed_config") for code in profile.seed_airports]
+    tasks, windows = build_search_tasks(profile, hints, start_date=date(2026, 12, 27))
+    assert windows == []
+    out_days = sorted({t.departure_date for t in tasks if t.direction == "outbound"})
+    ret_days = sorted({t.departure_date for t in tasks if t.direction == "return"})
+    assert out_days[0] == date(2027, 10, 1)
+    assert out_days[-1] == date(2027, 12, 17)
+    assert ret_days[0] == date(2027, 10, 15)
+    assert ret_days[-1] == date(2027, 12, 31)
+    assert len(out_days) == 78
+    assert len(ret_days) == 78
+
+    batches = build_kiwi_batch_tasks(profile, tasks)
+    assert len(batches) == 156
+
+    # Running mid-October clamps start to tomorrow instead of querying past dates.
+    mid_tasks, _ = build_search_tasks(profile, hints, start_date=date(2027, 10, 20))
+    first_mid_out = min(t.departure_date for t in mid_tasks if t.direction == "outbound")
+    assert first_mid_out == date(2027, 10, 20)
+
+    # Reversed date range is rejected at config validation.
+    with pytest.raises(ValidationError):
+        ProfileConfig.model_validate(
+            {
+                **profile.model_dump(),
+                "date_start": date(2027, 12, 31),
+                "date_end": date(2027, 10, 1),
+            }
+        )
+
