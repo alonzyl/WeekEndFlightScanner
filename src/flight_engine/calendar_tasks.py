@@ -167,11 +167,13 @@ def build_search_tasks(
 
     for metro, codes in targets.items():
         if profile.all_week:
+            if max_weekends is not None and not windows:
+                continue
             # Extend by +1 day past the horizon end so post-midnight returns on the final
             # weekend (return_date == horizon_end) are still queried.
             end = start_date + timedelta(days=profile.horizon_months * 30 + 3)
             if max_weekends is not None:
-                end = max((w.return_date for w in windows), default=start_date) + timedelta(days=1)
+                end = max(w.return_date for w in windows) + timedelta(days=1)
             for offset in range((end - start_date).days + 1):
                 day = start_date + timedelta(days=offset)
                 if _is_pruned(codes, day.weekday()) or any(

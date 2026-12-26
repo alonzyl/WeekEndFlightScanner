@@ -115,9 +115,6 @@ class ProfileConfig(BaseModel):
 
     horizon_months: int = Field(default=5, ge=1, le=11)
     all_week: bool = False
-    exceptional_budget: float = Field(default=500, gt=0)
-    history_min_days: int = Field(default=7, ge=2)
-    new_low_discount: float = Field(default=20, ge=0, le=100)
     adults: int = Field(default=1, ge=1, le=9)
     cabin: Literal["economy", "premium-economy", "business", "first"] = "economy"
     max_stops: int = Field(default=0, ge=0, le=2)

@@ -7,9 +7,6 @@ exclude_countries = ["IL"]
 
 horizon_months = 5
 all_week = true
-exceptional_budget = 500
-history_min_days = 7
-new_low_discount = 20
 adults = 1
 cabin = "economy"
 max_stops = 0

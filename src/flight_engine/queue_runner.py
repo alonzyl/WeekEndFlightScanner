@@ -92,10 +92,9 @@ async def run_search_queue(
         counts.setdefault(metric, 0)
     seen: dict[SearchTask, int] = {}
     aliases: dict[int, tuple[int, str]] = {}
-    split_children: dict[int, list[int]] = {}
     next_idx = 0
 
-    def enqueue(task: SearchTask) -> int:
+    def enqueue(task: SearchTask) -> None:
         nonlocal next_idx
         idx = next_idx
         next_idx += 1
@@ -109,11 +108,10 @@ async def run_search_queue(
         if key in seen:
             aliases[idx] = seen[key], task.task_id
             counts["cache_hits"] += 1
-            return idx
+            return
         seen[key] = idx
         counts["unique_searches"] += 1
         queue.put_nowait((idx, task, 0))
-        return idx
 
     for task in tasks:
         enqueue(task)
@@ -153,7 +151,8 @@ async def run_search_queue(
                             len(subtasks),
                             audit.detail,
                         )
-                        split_children[idx] = [enqueue(sub) for sub in subtasks]
+                        for sub in subtasks:
+                            enqueue(sub)
                         continue
 
                 if audit.status in ("blocked", "error") and attempt < rate_limit.max_retries:
@@ -190,60 +189,13 @@ async def run_search_queue(
             w.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
 
-    def _collect_leaf_audits(source: int, visited: set[int]) -> list[TaskAudit]:
-        if source in visited:
-            return []
-        visited.add(source)
-        if source in audits_by_idx:
-            return [audits_by_idx[source]]
-        if source in aliases:
-            return _collect_leaf_audits(aliases[source][0], visited)
-        leaves: list[TaskAudit] = []
-        for child in split_children.get(source, ()):
-            leaves.extend(_collect_leaf_audits(child, visited))
-        return leaves
-
-    def _alias_audit(source: int, task_id: str) -> TaskAudit | None:
-        if source in audits_by_idx:
-            return replace(audits_by_idx[source], task_id=task_id)
-        leaves = _collect_leaf_audits(source, set())
-        if not leaves:
-            return None
-        statuses = {a.status for a in leaves}
-        if "truncated" in statuses:
-            status = "truncated"
-        elif "blocked" in statuses:
-            status = "blocked"
-        elif "error" in statuses:
-            status = "error"
-        elif "ok" in statuses:
-            status = "ok"
-        else:
-            status = "empty"
-        merged_ap: dict[str, int] = {}
-        for leaf in leaves:
-            for ap, n in leaf.airport_quotes.items():
-                merged_ap[ap] = merged_ap.get(ap, 0) + n
-        first = leaves[0]
-        return TaskAudit(
-            task_id=task_id,
-            direction=first.direction,
-            target=first.target,
-            departure_date=first.departure_date,
-            status=status,
-            quotes_found=sum(a.quotes_found for a in leaves),
-            elapsed_ms=round(sum(a.elapsed_ms for a in leaves), 1),
-            airport_quotes=merged_ap,
-        )
-
     all_quotes: list[Quote] = []
     all_audits: list[TaskAudit] = []
     for idx in range(next_idx):
         if idx in aliases:
             source, task_id = aliases[idx]
-            resolved = _alias_audit(source, task_id)
-            if resolved is not None:
-                all_audits.append(resolved)
+            if source in audits_by_idx:
+                all_audits.append(replace(audits_by_idx[source], task_id=task_id))
         if idx in audits_by_idx:
             all_quotes.extend(quotes_by_idx.get(idx, ()))
             all_audits.append(audits_by_idx[idx])

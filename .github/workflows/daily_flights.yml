@@ -52,7 +52,7 @@ jobs:
           while IFS=$'\t' read -r status path; do
             [ -z "$status" ] && continue
             base="$(basename "$path")"
-            if [[ "$base" =~ ^(full-)?([0-9]{4}-[0-9]{2}-[0-9]{2})\.json$ ]]; then
+            if [[ "$base" =~ ^(full-|minima-)?([0-9]{4}-[0-9]{2}-[0-9]{2})\.json$ ]]; then
               file_date="${BASH_REMATCH[2]}"
               if [[ "$file_date" < "$TODAY_UTC" && "$status" != "A" ]]; then
                 echo "ERROR: Refusing to modify or delete earlier-day history file: $path ($status)" >&2

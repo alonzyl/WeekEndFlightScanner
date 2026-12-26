@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from flight_engine.calendar_tasks import PatternWindow, weekend_key_for_return
 from flight_engine.config import BaggageRulesConfig, ProfileConfig, clock_to_minutes
 from flight_engine.fetchers.google_ssr import build_booking_url
-from flight_engine.intelligence import Discovery, work_impact
+from flight_engine.intelligence import EXCEPTIONAL_BUDGET, Discovery, work_impact
 from flight_engine.models import FlightLeg, FullOffer, Quote, TripDeal
 from flight_engine.sources.geo import airport_city, airport_timezone
 
@@ -187,6 +187,7 @@ class _CandidateRecord:
     round_trip_booking_url: str = ""
     baggage_included: bool = True
     deviations: tuple[str, ...] = ()
+    compare_info: dict | None = None
 
 
 def _build_round_trip_url(out_q: Quote, ret_q: Quote, profile: ProfileConfig) -> str:
@@ -376,15 +377,16 @@ def build_trip_deals_and_offers(
                     )
                     base_total = out_q.price + ret_q.price
                     total_price = round(base_total + bag_fee, 2)
+                    compare_info: dict | None = None
                     if discovery:
-                        info = discovery.compare(
+                        compare_info = discovery.compare(
                             out_last.destination,
                             ret_first.origin,
                             out_first.departure_local,
                             ret_first.departure_local,
                             total_price,
                         )
-                        if win.unrestricted and not info["exceptional_reason"]:
+                        if win.unrestricted and not compare_info["exceptional_reason"]:
                             continue
                     elif total_price > profile.max_budget:
                         continue
@@ -445,6 +447,7 @@ def build_trip_deals_and_offers(
                                 if tol_used
                                 else ()
                             ),
+                            compare_info=compare_info,
                         )
                     )
 
@@ -563,15 +566,16 @@ def build_trip_deals_and_offers(
             if ret_tol is None:
                 continue
 
+            rt_compare_info: dict | None = None
             if discovery:
-                info = discovery.compare(
+                rt_compare_info = discovery.compare(
                     out_last.destination,
                     ret_first.origin,
                     out_first.departure_local,
                     ret_first.departure_local,
                     total_price,
                 )
-                if win.unrestricted and not info["exceptional_reason"]:
+                if win.unrestricted and not rt_compare_info["exceptional_reason"]:
                     continue
             tol_used = max(out_tol, ret_tol)
             deal = TripDeal(
@@ -615,6 +619,7 @@ def build_trip_deals_and_offers(
                         if tol_used
                         else ()
                     ),
+                    compare_info=rt_compare_info,
                 )
             )
 
@@ -625,7 +630,7 @@ def build_trip_deals_and_offers(
     for rec in raw_candidates:
         deal = rec.deal
         key = (
-            deal.outbound.destination,
+            rec.destination_airport,
             deal.inbound.origin,
             deal.outbound.carrier,
             deal.outbound.flight_number,
@@ -767,12 +772,16 @@ def _rank_global(
     for rec in records:
         d = rec.deal
         out, back = d.outbound, d.inbound
-        info = scan.compare(
-            rec.destination_airport,
-            back.origin,
-            out.departure_local,
-            back.departure_local,
-            d.total_price,
+        info = (
+            dict(rec.compare_info)
+            if rec.compare_info is not None
+            else scan.compare(
+                rec.destination_airport,
+                back.origin,
+                out.departure_local,
+                back.departure_local,
+                d.total_price,
+            )
         )
         info.update(work_impact(out.departure_local, rec.return_arrival))
         pat = patterns.get(d.pattern_name)
@@ -784,7 +793,7 @@ def _rank_global(
             match = "exceptional"
         info.update(match=match, deviations=deviations)
         budget_cap = (
-            max(p.max_budget, p.exceptional_budget) if match == "exceptional" else p.max_budget
+            max(p.max_budget, EXCEPTIONAL_BUDGET) if match == "exceptional" else p.max_budget
         )
         value = p.price_weight * max(0, 1 - d.total_price / budget_cap) + p.time_weight * min(
             d.usable_hours / 72, 1
@@ -793,14 +802,14 @@ def _rank_global(
         d = replace(d, insights=info, score=round(score, 4))
         offers.append(_to_full_offer(replace(rec, deal=d)))
         if match in pools and rec.baggage_included:
-            pools[match].append((d, rec.weekend_key))
+            pools[match].append((d, rec.weekend_key, rec.destination_airport))
 
     selected = []
     cities = Counter()
     weeks = Counter()
 
     def pick(group: str, limit: int):
-        for deal, week in sorted(
+        for deal, week, airport in sorted(
             pools[group],
             key=lambda item: (
                 -item[0].score,
@@ -810,7 +819,6 @@ def _rank_global(
         ):
             if len(selected) >= limit:
                 break
-            airport = deal.outbound.destination
             exceptional = group == "exceptional"
             city = (exceptional, metros.get(airport, airport))
             if (

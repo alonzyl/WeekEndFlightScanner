@@ -223,38 +223,80 @@ async def test_split_collision():
     assert len(calls) == 2
 
 
-async def test_alias_gets_resolved_audit_when_source_splits():
-    task = build_search_tasks(P, [RouteHint("PRG", "test")], MON)[0][0]
-    alias = replace(task, task_id="alias")
-    h0 = replace(task, task_id="h0", latest_dep_hour=11)
-    h1 = replace(task, task_id="h1", earliest_dep_hour=12)
+def test_all_week_blacked_out_max_weekends_emits_no_tasks():
+    from flight_engine.config import BlackoutDateRange
 
-    class Provider:
-        name = "test"
-
-        async def fetch(self, t):
-            if t == task:
-                return [], TaskAudit(t.task_id, t.direction, "PRG", str(MON), "truncated")
-            return [], TaskAudit(
-                t.task_id,
-                t.direction,
-                "PRG",
-                str(MON),
-                "ok" if t.task_id == "h0" else "empty",
-                quotes_found=2 if t.task_id == "h0" else 0,
-                airport_quotes={"PRG": 2} if t.task_id == "h0" else {},
-            )
-
-    _, audits = await run_search_queue(
-        [task, alias],
-        Provider(),
-        P.rate_limit,
-        split_on_truncated=lambda _: [h0, h1],
+    p = P.model_copy(
+        update={
+            "horizon_months": 1,
+            "blackout_dates": [BlackoutDateRange(start=MON, end=MON + timedelta(days=40))],
+        }
     )
-    by_id = {a.task_id: a for a in audits}
-    assert "alias" in by_id
-    assert by_id["alias"].status == "ok"
-    assert by_id["alias"].quotes_found == 2
+    tasks, windows = build_search_tasks(p, [RouteHint("PRG", "test")], MON, max_weekends=1)
+    assert windows == [] and tasks == []
+
+
+def test_multistop_destination_cap_uses_final_airport(tmp_path):
+    from flight_engine.intelligence import Discovery
+    from flight_engine.trips import build_trip_deals_and_offers
+
+    p = P.model_copy(
+        update={
+            "data_dir": str(tmp_path),
+            "max_stops": 1,
+            "max_deals_per_destination": 1,
+            "max_deals_per_weekend": 5,
+        }
+    )
+    thu = MON + timedelta(days=3)
+    dep = datetime.combine(thu, datetime.min.time()).replace(hour=21)
+    ret = datetime.combine(thu + timedelta(days=2), datetime.min.time()).replace(hour=20)
+
+    def one_stop(dest: str, fno: str):
+        return [
+            Quote(
+                "outbound",
+                80.0,
+                "USD",
+                (
+                    FlightLeg(
+                        "OS", "Austrian", fno, "TLV", "VIE", dep, dep + timedelta(hours=3), 180
+                    ),
+                    FlightLeg(
+                        "OS",
+                        "Austrian",
+                        f"{fno}b",
+                        "VIE",
+                        dest,
+                        dep + timedelta(hours=4),
+                        dep + timedelta(hours=5),
+                        60,
+                    ),
+                ),
+                "test",
+            ),
+            Quote(
+                "return",
+                80.0,
+                "USD",
+                (
+                    FlightLeg(
+                        "OS", "Austrian", f"{fno}r", dest, "TLV", ret, ret + timedelta(hours=3), 180
+                    ),
+                ),
+                "test",
+            ),
+        ]
+
+    windows = build_search_tasks(p, [], MON)[1]
+    deals, _ = build_trip_deals_and_offers(
+        p,
+        RULES,
+        windows,
+        one_stop("PRG", "1") + one_stop("BUD", "2"),
+        discovery=Discovery(p, MON),
+    )
+    assert {d.destination_airports[0] for d in deals} == {"PRG", "BUD"}
 
 
 def test_discovery_history_filtering_and_compact_minima(tmp_path):

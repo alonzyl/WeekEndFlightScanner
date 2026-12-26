@@ -10,6 +10,10 @@ from statistics import median
 
 from flight_engine.config import ProfileConfig
 
+EXCEPTIONAL_BUDGET = 500.0
+HISTORY_MIN_DAYS = 7
+NEW_LOW_DISCOUNT = 20.0
+
 
 def work_impact(depart: datetime, land: datetime) -> dict:
     # Local TLV times. Allow 3h to reach/check in at the airport and 4h after landing.
@@ -85,18 +89,15 @@ class Discovery:
             "exceptional_reason": None,
         }
         reason = "under_100" if self.profile.currency == "USD" and price < 100 else None
-        if len(past) >= self.profile.history_min_days:
+        if len(past) >= HISTORY_MIN_DAYS:
             typical = median(past)
             low = min(past)
             discount = (typical - price) * 100 / typical
             result.update(median=typical, prior_low=low, discount_pct=round(discount, 1))
             if discount >= 40:
                 reason = "discount"
-            elif price < low and discount >= self.profile.new_low_discount:
+            elif price < low and discount >= NEW_LOW_DISCOUNT:
                 reason = "new_low"
-        if (
-            price <= self.profile.exceptional_budget
-            and 2 <= (back.date() - depart.date()).days <= 7
-        ):
+        if price <= EXCEPTIONAL_BUDGET and 2 <= (back.date() - depart.date()).days <= 7:
             result["exceptional_reason"] = reason
         return result
