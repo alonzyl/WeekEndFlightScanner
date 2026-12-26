@@ -101,6 +101,7 @@ class CoverageSummary:
     failed: int = 0
     truncated: int = 0
     skipped_airports: tuple[str, ...] = ()
+    search_stats: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ class TripDeal:
     baggage_note: str
     fx_warning: str = ""
     typical_savings_pct: float | None = None
+    insights: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -151,6 +153,7 @@ class FullOffer:
     pattern_name: str
     usable_hours: float
     score: float
+    insights: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -192,9 +195,7 @@ class RunStore(Protocol):
         self, origin: str, max_age_days: int
     ) -> dict[str, dict[int, date]]: ...
 
-    def load_discovered_airport_dates(
-        self, origin: str, max_age_days: int
-    ) -> dict[str, date]: ...
+    def load_discovered_airport_dates(self, origin: str, max_age_days: int) -> dict[str, date]: ...
 
     def save_run(
         self,
@@ -202,6 +203,8 @@ class RunStore(Protocol):
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        comparison_scope: list | None = None,
+        daily_minima: dict[str, float] | None = None,
         discovered_airport_dates: dict[str, date] | None = None,
     ) -> None: ...
 

@@ -6,6 +6,7 @@ include_countries = ["CY", "GE", "AZ", "AM"]
 exclude_countries = ["IL"]
 
 horizon_months = 5
+all_week = true
 adults = 1
 cabin = "economy"
 max_stops = 0
@@ -23,7 +24,7 @@ price_weight = 0.55
 time_weight = 0.45
 
 # Phase-2 pricing fetcher: "google" (direct prices, residential IP), "kiwi" (fast, cloud-safe), or "both".
-fetcher = "google"
+fetcher = "kiwi"
 
 # Option B (JSON history in repo) vs Option A (pure stateless): flip to false for Option A.
 save_history = true

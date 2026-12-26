@@ -293,7 +293,7 @@ async def test_smart_queue_cooldown_on_final_retry_and_1to1_audits():
         max_retries=0,
     )
     _, audits = await run_search_queue(
-        [_sample_task(task_id="t1"), _sample_task(task_id="t2")],
+        [_sample_task(task_id="t1"), _sample_task(task_id="t2", adults=2)],
         _AlwaysBlockedFetcher(),
         cfg,
         clock=fake_clock,

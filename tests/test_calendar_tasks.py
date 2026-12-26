@@ -102,6 +102,7 @@ def test_config_rejects_bad_budget_typos_currency_and_reversed_clocks():
 
 def test_calendar_tasks_dedup_metro_spillover_and_legacy_rt():
     profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    profile.all_week = False  # Exercise the narrow-window planner.
     routes = [
         RouteHint(airport="TLV", source="iaa"),  # Origin itself must be ignored
         RouteHint(airport="LHR", source="kiwi"),
@@ -316,12 +317,13 @@ def test_bri_deb_ias_planned_with_old_negative_cache_when_pruning_disabled(tmp_p
             for t in batches
             if code in (t.destinations if t.direction == "outbound" else t.origins)
         ]
-        # 20 eligible weekends x 8 merged leg-slots = 160 slots per airport.
-        assert len(planned_slots) == 160
+        # 142 non-blackout dates each way (incl. +1 day for final post-midnight return).
+        assert len(planned_slots) == 284
 
 
 def test_build_coverage_summary_counts_all_slot_states_per_airport():
     profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    profile.all_week = False
     hints = [
         RouteHint(airport="ATH", source="test"),
         RouteHint(airport="BRI", source="test"),

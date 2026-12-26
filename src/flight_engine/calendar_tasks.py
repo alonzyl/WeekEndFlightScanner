@@ -27,6 +27,7 @@ class PatternWindow:
     pattern: TravelPattern
     outbound_date: date
     return_date: date  # Nominal return evening date (e.g. Saturday or Sunday)
+    unrestricted: bool = False
 
 
 def weekend_key_for_return(return_date: date) -> tuple[int, int]:
@@ -161,11 +162,29 @@ def build_search_tasks(
     def _is_pruned(codes: tuple[str, ...], weekday: int) -> bool:
         # Only skip if EVERY airport in the group is known dead on this weekday.
         return all(
-            weekday in dead.get(c, set()) and weekday not in known_days.get(c, set())
-            for c in codes
+            weekday in dead.get(c, set()) and weekday not in known_days.get(c, set()) for c in codes
         )
 
     for metro, codes in targets.items():
+        if profile.all_week:
+            if max_weekends is not None and not windows:
+                continue
+            # Extend by +1 day past the horizon end so post-midnight returns on the final
+            # weekend (return_date == horizon_end) are still queried.
+            end = start_date + timedelta(days=profile.horizon_months * 30 + 3)
+            if max_weekends is not None:
+                end = max(w.return_date for w in windows) + timedelta(days=1)
+            for offset in range((end - start_date).days + 1):
+                day = start_date + timedelta(days=offset)
+                if _is_pruned(codes, day.weekday()) or any(
+                    b.overlaps(day, day) for b in profile.blackout_dates
+                ):
+                    continue
+                if day < end:
+                    ow_spans["outbound", metro, day] = [(0, 23)]
+                if day > start_date:
+                    ow_spans["return", metro, day] = [(0, 23)]
+            continue
         for win in windows:
             pat = win.pattern
             ret_wd = win.return_date.weekday()
@@ -270,9 +289,7 @@ def build_coverage_summary(
         elif task is not None:
             raw_codes = task.destinations if task.direction == "outbound" else task.origins
             airports = tuple(
-                c.strip().upper()
-                for c in raw_codes
-                if len(c.strip()) == 3 and c.strip().isalpha()
+                c.strip().upper() for c in raw_codes if len(c.strip()) == 3 and c.strip().isalpha()
             )
         else:
             airports = tuple(

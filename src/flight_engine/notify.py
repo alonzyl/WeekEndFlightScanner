@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from flight_engine.models import DailyRunReport
+from flight_engine.models import DailyRunReport, TripDeal
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,47 @@ def _short_link_label(label: str) -> str:
     return f"Book {label}"
 
 
+def _insight_tags(d: TripDeal) -> list[str]:
+    """Extract concise human-readable tags from deal insights (if present)."""
+    info = d.insights
+    if not info:
+        return []
+    tags: list[str] = []
+    match = info.get("match")
+    if match == "exceptional":
+        reason = info.get("exceptional_reason")
+        reason_labels = {
+            "under_100": "under $100",
+            "discount": "deep discount",
+            "new_low": "new low",
+        }
+        suffix = reason_labels.get(str(reason), "")
+        tags.append(f"exceptional ({suffix})" if suffix else "exceptional")
+    elif match in ("exact", "flexible"):
+        tags.append(str(match))
+
+    discount = info.get("discount_pct")
+    med = info.get("median")
+    if isinstance(discount, (int, float)) and discount > 0 and isinstance(med, (int, float)):
+        tags.append(f"{discount:.0f}% below {_format_price(d.currency, med)} median")
+
+    vac = info.get("vacation_days")
+    if isinstance(vac, int) and vac > 0:
+        tags.append(f"{vac} vac day{'s' if vac != 1 else ''}")
+    if info.get("leave_work_early"):
+        tags.append("leave work early")
+    if info.get("late_for_work"):
+        tags.append("late for work")
+    return tags
+
+
+def _insight_deviations(d: TripDeal) -> list[str]:
+    raw = d.insights.get("deviations") if d.insights else None
+    if isinstance(raw, list):
+        return [str(x) for x in raw if x]
+    return []
+
+
 def render_markdown_report(report: DailyRunReport) -> str:
     """Render both the Flight Deals Report and Search Coverage Report in Markdown."""
     counts = Counter(a.status for a in report.audits)
@@ -59,7 +100,7 @@ def render_markdown_report(report: DailyRunReport) -> str:
     else:
         for i, d in enumerate(report.deals, start=1):
             airports = "/".join(d.destination_airports)
-            tags: list[str] = []
+            tags: list[str] = _insight_tags(d)
             if d.is_mixed_airlines:
                 tags.append("mixed airlines")
             if d.is_different_airports:
@@ -87,6 +128,9 @@ def render_markdown_report(report: DailyRunReport) -> str:
                 f"{d.inbound.origin}->{d.inbound.destination} "
                 f"{d.inbound.departure_local:%a %d %b %H:%M} -> {d.inbound.arrival_local:%H:%M}"
             )
+            deviations = _insight_deviations(d)
+            if deviations:
+                lines.append(f"   - Deviations: {'; '.join(deviations)}")
             lines.append(f"   - {d.baggage_note}")
             for label, url in d.booking_links:
                 lines.append(f"   - [Book {label}]({url})")
@@ -113,6 +157,13 @@ def render_markdown_report(report: DailyRunReport) -> str:
             f"(queried={cov.queried}, empty={cov.empty}, skipped={cov.skipped}, "
             f"failed={cov.failed}, truncated={cov.truncated})"
         )
+        if cov.search_stats:
+            ss = cov.search_stats
+            lines.append(
+                f"- **Queue stats:** unique={ss.get('unique_searches', 0)}, "
+                f"cache_hits={ss.get('cache_hits', 0)}, "
+                f"attempts={ss.get('attempts', 0)}, retries={ss.get('retries', 0)}"
+            )
         if cov.skipped_airports:
             lines.append(
                 "- **Completely skipped airports:** " + ", ".join(cov.skipped_airports)
@@ -148,7 +199,7 @@ def render_html_report(report: DailyRunReport) -> str:
 
     deals_payload: list[dict[str, object]] = []
     for idx, d in enumerate(report.deals):
-        tags: list[str] = []
+        tags: list[str] = _insight_tags(d)
         if d.typical_savings_pct is not None and d.typical_savings_pct > 0:
             tags.append(f"~{d.typical_savings_pct:.0f}% below typical")
         if d.is_mixed_airlines:
@@ -167,6 +218,8 @@ def render_html_report(report: DailyRunReport) -> str:
                 "usableHours": d.usable_hours,
                 "score": d.score,
                 "pattern": d.pattern_name,
+                "match": str(d.insights.get("match", "")) if d.insights else "",
+                "deviations": _insight_deviations(d),
                 "tags": tags,
                 "baggage": d.baggage_note,
                 "outDepIso": d.outbound.departure_local.isoformat(),
@@ -204,17 +257,28 @@ def render_html_report(report: DailyRunReport) -> str:
     cov_section = ""
     if report.coverage is not None:
         cov = report.coverage
+        cov_items: list[tuple[str, int]] = [
+            ("Expected Slots", cov.expected_slots),
+            ("Queried", cov.queried),
+            ("Empty", cov.empty),
+            ("Skipped", cov.skipped),
+            ("Failed", cov.failed),
+            ("Truncated", cov.truncated),
+        ]
+        if cov.search_stats:
+            ss = cov.search_stats
+            cov_items.extend(
+                [
+                    ("Unique Searches", ss.get("unique_searches", 0)),
+                    ("Cache Hits", ss.get("cache_hits", 0)),
+                    ("Attempts", ss.get("attempts", 0)),
+                    ("Retries", ss.get("retries", 0)),
+                ]
+            )
         cov_cards = "".join(
             f'<div class="stat-pill"><div class="muted">{label}</div>'
             f'<div class="mono strong">{val}</div></div>'
-            for label, val in (
-                ("Expected Slots", cov.expected_slots),
-                ("Queried", cov.queried),
-                ("Empty", cov.empty),
-                ("Skipped", cov.skipped),
-                ("Failed", cov.failed),
-                ("Truncated", cov.truncated),
-            )
+            for label, val in cov_items
         )
         skipped_chips = ""
         if cov.skipped_airports:
@@ -467,7 +531,9 @@ def render_html_report(report: DailyRunReport) -> str:
       const sortBy = document.getElementById("sort-select")?.value || "rank";
       const filtered = DEALS.filter(d => {{
         if (!q) return true;
-        const hay = [d.city, d.airports, d.out.carrier, d.ret.carrier, d.pattern].join(" ");
+        const hay = [
+          d.city, d.airports, d.out.carrier, d.ret.carrier, d.pattern, d.match
+        ].join(" ");
         return hay.toLowerCase().includes(q);
       }});
       filtered.sort((a, b) => {{
@@ -482,6 +548,9 @@ def render_html_report(report: DailyRunReport) -> str:
       }}
       root.innerHTML = filtered.map(d => {{
         const tags = d.tags.map(t => `<span class="chip">${{esc(t)}}</span>`).join("");
+        const devHtml = (d.deviations && d.deviations.length)
+          ? `<div class="muted" style="margin-top:4px">⚠️ ${{esc(d.deviations.join(" · "))}}</div>`
+          : "";
         const btns = d.links.map(l =>
           `<a class="btn" href="${{esc(l.url)}}" target="_blank" ` +
           `rel="noopener noreferrer">${{esc(l.label)}}</a>`
@@ -500,6 +569,7 @@ def render_html_report(report: DailyRunReport) -> str:
               <div class="muted" style="margin-top:4px">
                 ${{esc(d.pattern)}} · 🎒 ${{esc(d.baggage)}}
               </div>
+              ${{devHtml}}
             </div>
             <div>
               <div class="price mono">${{esc(d.priceLabel)}}</div>
@@ -578,7 +648,8 @@ def render_telegram_messages(
             price_str = html.escape(_format_price(d.currency, d.total_price))
 
             meta_parts: list[str] = [
-                f"{d.outbound.departure_local:%a %d %b} → {d.inbound.departure_local:%a %d %b}"
+                f"{d.outbound.departure_local:%a %d %b} → {d.inbound.departure_local:%a %d %b}",
+                *_insight_tags(d),
             ]
             if d.typical_savings_pct is not None and d.typical_savings_pct > 0:
                 meta_parts.append(f"~{d.typical_savings_pct:.0f}% off")
@@ -589,6 +660,10 @@ def render_telegram_messages(
             if d.tolerance_minutes_used > 0:
                 meta_parts.append(f"+{d.tolerance_minutes_used}m tol")
             meta_line = f"<i>{html.escape(' · '.join(meta_parts))}</i>"
+            deviations = _insight_deviations(d)
+            dev_line = (
+                f"\n<i>⚠️ {html.escape('; '.join(deviations))}</i>" if deviations else ""
+            )
 
             out_carrier = html.escape(f"{d.outbound.carrier} {d.outbound.flight_number}".strip())
             ret_carrier = html.escape(f"{d.inbound.carrier} {d.inbound.flight_number}".strip())
@@ -608,7 +683,7 @@ def render_telegram_messages(
             footer = f"🎒 {html.escape(d.baggage_note)}" + (f" · {links}" if links else "")
             blocks.append(
                 f"<b>{i}. {city} ({airports}) — {price_str}</b> ({d.usable_hours:.1f}h usable)\n"
-                f"{meta_line}\n"
+                f"{meta_line}{dev_line}\n"
                 f"{out_s}\n"
                 f"{ret_s}\n"
                 f"{footer}"
@@ -627,6 +702,13 @@ def render_telegram_messages(
             f"(queried={cov.queried}, empty={cov.empty}, skipped={cov.skipped}, "
             f"failed={cov.failed}, truncated={cov.truncated})"
         )
+        if cov.search_stats:
+            ss = cov.search_stats
+            coverage_lines.append(
+                f"<b>Queue:</b> unique={ss.get('unique_searches', 0)}, "
+                f"cache_hits={ss.get('cache_hits', 0)}, "
+                f"attempts={ss.get('attempts', 0)}, retries={ss.get('retries', 0)}"
+            )
     if report.source_counts:
         src_str = ", ".join(f"{k}={v}" for k, v in sorted(report.source_counts.items()))
         coverage_lines.append(f"<b>Sources:</b> {html.escape(src_str)}")

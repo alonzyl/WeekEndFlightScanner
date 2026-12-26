@@ -114,6 +114,7 @@ class ProfileConfig(BaseModel):
     exclude_countries: list[str] = Field(default_factory=list)
 
     horizon_months: int = Field(default=5, ge=1, le=11)
+    all_week: bool = False
     adults: int = Field(default=1, ge=1, le=9)
     cabin: Literal["economy", "premium-economy", "business", "first"] = "economy"
     max_stops: int = Field(default=0, ge=0, le=2)
@@ -203,9 +204,7 @@ class BaggageRulesConfig(BaseModel):
 
     @field_validator("carriers")
     @classmethod
-    def _upper_carrier_keys(
-        cls, v: dict[str, CarrierBaggageRule]
-    ) -> dict[str, CarrierBaggageRule]:
+    def _upper_carrier_keys(cls, v: dict[str, CarrierBaggageRule]) -> dict[str, CarrierBaggageRule]:
         return {k.strip().upper(): rule for k, rule in v.items()}
 
     def for_carrier(self, carrier_code: str) -> CarrierBaggageRule:

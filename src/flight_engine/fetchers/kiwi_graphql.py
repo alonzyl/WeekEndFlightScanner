@@ -6,6 +6,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
+from math import isfinite
 
 import httpx
 
@@ -127,12 +128,14 @@ def _parse_kiwi_sector(sector: object, max_stops: int) -> tuple[FlightLeg, ...] 
     legs: list[FlightLeg] = []
     for entry in segs:
         seg = entry.get("segment") or {}
-        src_iata = str(
-            ((seg.get("source") or {}).get("station") or {}).get("code") or ""
-        ).strip().upper()
-        dst_iata = str(
-            ((seg.get("destination") or {}).get("station") or {}).get("code") or ""
-        ).strip().upper()
+        src_iata = (
+            str(((seg.get("source") or {}).get("station") or {}).get("code") or "").strip().upper()
+        )
+        dst_iata = (
+            str(((seg.get("destination") or {}).get("station") or {}).get("code") or "")
+            .strip()
+            .upper()
+        )
         carrier = str((seg.get("carrier") or {}).get("code") or "").strip().upper()
         carrier_name = str((seg.get("carrier") or {}).get("name") or carrier).strip()
         fno = str(seg.get("code") or "").strip()
@@ -437,6 +440,71 @@ def build_kiwi_round_trip_tasks(
                 )
             )
     return tasks
+
+
+def weekday_hub_checks(
+    profile: ProfileConfig, quotes: list[Quote], planned: list[SearchTask]
+) -> list[SearchTask]:
+    """Probe one promising non-weekend date pair per hub and ISO week."""
+    hubs = {h.strip().upper() for h in profile.legacy_rt_hubs if h.strip()}
+    expected_currency = profile.currency.upper()
+    covered = {
+        (code.strip().upper(), t.departure_date, t.return_date)
+        for t in planned
+        for code in t.destinations
+    }
+    outbound: dict[tuple[str, date], float] = {}
+    inbound: dict[tuple[str, date], float] = {}
+    for q in quotes:
+        if (
+            not q.legs
+            or (len(q.legs) - 1) > profile.max_stops
+            or q.direction == "round_trip"
+            or q.currency.upper() != expected_currency
+            or not isfinite(q.price)
+            or q.price <= 0
+        ):
+            continue
+        code = (
+            q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
+        ).strip().upper()
+        if code not in hubs:
+            continue
+        index = outbound if q.direction == "outbound" else inbound
+        key = (code, q.legs[0].departure_local.date())
+        index[key] = min(q.price, index.get(key, q.price))
+    best: dict[tuple[str, int, int], tuple[float, date, date]] = {}
+    for (code, day), price in outbound.items():
+        year, week, _ = day.isocalendar()
+        for nights in range(2, 8):
+            back = day + timedelta(days=nights)
+            if (code, back) not in inbound or (code, day, back) in covered:
+                continue
+            if any(b.overlaps(day, back) for b in profile.blackout_dates):
+                continue
+            candidate = (price + inbound[code, back], day, back)
+            slot = (code, year, week)
+            best[slot] = min(candidate, best.get(slot, candidate))
+    return [
+        SearchTask(
+            task_id=f"kiwi:hub:{code}:{day}_{back}",
+            direction="round_trip",
+            origins=(profile.origin,),
+            destinations=(code,),
+            departure_date=day,
+            return_date=back,
+            metro_code=code,
+            currency=profile.currency,
+            adults=profile.adults,
+            cabin=profile.cabin,
+            max_stops=profile.max_stops,
+            outbound_window_start=datetime.combine(day, dt_time.min),
+            outbound_window_end=datetime.combine(day, dt_time(23, 59, 59)),
+            return_window_start=datetime.combine(back, dt_time.min),
+            return_window_end=datetime.combine(back, dt_time(23, 59, 59)),
+        )
+        for (code, _, _), (_, day, back) in sorted(best.items())
+    ]
 
 
 def split_kiwi_task(task: SearchTask) -> list[SearchTask]:

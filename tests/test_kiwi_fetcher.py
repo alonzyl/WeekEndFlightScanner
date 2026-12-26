@@ -236,6 +236,7 @@ async def test_kiwi_quote_fetcher_return_currency_stops_and_error_classification
 
 def test_build_kiwi_batch_tasks_chunks_airports_and_preserves_hour_windows():
     profile = load_profile(ROOT / "config" / "tlv_europe.toml")
+    profile.all_week = False
     airports = ["ATH", "BCN", "BER", "BUD", "FCO", "LCA", "PRG"]
     hints = [RouteHint(airport=code, source="test") for code in airports]
     # Mark PRG dead on Wednesday (weekday=2) so it is pruned on Dec 9.
