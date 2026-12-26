@@ -7,6 +7,7 @@ import logging
 import random
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from flight_engine.config import RateLimitConfig
 from flight_engine.models import Quote, QuoteFetcher, SearchTask, TaskAudit
@@ -68,6 +69,7 @@ async def run_search_queue(
     rate_limit: RateLimitConfig,
     *,
     split_on_truncated: Callable[[SearchTask], list[SearchTask]] | None = None,
+    stats: dict[str, int] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[list[Quote], list[TaskAudit]]:
@@ -82,20 +84,47 @@ async def run_search_queue(
         sleep=sleep,
     )
     queue: asyncio.Queue[tuple[int, SearchTask, int]] = asyncio.Queue()
-    for idx, task in enumerate(tasks):
+
+    # Queue lifetime is one provider and one scan. Reserve keys before any await,
+    # including dynamically split batches. Retries reuse their reservation.
+    counts = {} if stats is None else stats
+    for metric in ("unique_searches", "cache_hits", "retries", "attempts"):
+        counts.setdefault(metric, 0)
+    seen: dict[SearchTask, int] = {}
+    aliases: dict[int, tuple[int, str]] = {}
+    next_idx = 0
+
+    def enqueue(task: SearchTask) -> None:
+        nonlocal next_idx
+        idx = next_idx
+        next_idx += 1
+        key = replace(
+            task,
+            task_id="",
+            metro_code="",
+            origins=tuple(sorted(task.origins)),
+            destinations=tuple(sorted(task.destinations)),
+        )
+        if key in seen:
+            aliases[idx] = seen[key], task.task_id
+            counts["cache_hits"] += 1
+            return
+        seen[key] = idx
+        counts["unique_searches"] += 1
         queue.put_nowait((idx, task, 0))
 
-    next_idx = len(tasks)
+    for task in tasks:
+        enqueue(task)
     quotes_by_idx: dict[int, list[Quote]] = {}
     audits_by_idx: dict[int, TaskAudit] = {}
 
     async def _worker() -> None:
-        nonlocal next_idx
         while True:
             idx, task, attempt = await queue.get()
             try:
                 try:
                     await gate.acquire()
+                    counts["attempts"] += 1
                     task_quotes, audit = await fetcher.fetch(task)
                 except Exception as exc:
                     audit = TaskAudit(
@@ -123,14 +152,13 @@ async def run_search_queue(
                             audit.detail,
                         )
                         for sub in subtasks:
-                            sub_idx = next_idx
-                            next_idx += 1
-                            queue.put_nowait((sub_idx, sub, 0))
+                            enqueue(sub)
                         continue
 
                 if audit.status in ("blocked", "error") and attempt < rate_limit.max_retries:
                     if audit.status == "error":
                         await sleep(min(5.0, (attempt + 1) * 1.5))
+                    counts["retries"] += 1
                     queue.put_nowait((idx, task, attempt + 1))
                 else:
                     quotes_by_idx[idx] = task_quotes
@@ -164,6 +192,10 @@ async def run_search_queue(
     all_quotes: list[Quote] = []
     all_audits: list[TaskAudit] = []
     for idx in range(next_idx):
+        if idx in aliases:
+            source, task_id = aliases[idx]
+            if source in audits_by_idx:
+                all_audits.append(replace(audits_by_idx[source], task_id=task_id))
         if idx in audits_by_idx:
             all_quotes.extend(quotes_by_idx.get(idx, ()))
             all_audits.append(audits_by_idx[idx])

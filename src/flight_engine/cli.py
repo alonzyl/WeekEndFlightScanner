@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
@@ -18,6 +19,8 @@ from flight_engine.fetchers import (
     build_kiwi_round_trip_tasks,
     split_kiwi_task,
 )
+from flight_engine.fetchers.kiwi_graphql import weekday_hub_checks
+from flight_engine.intelligence import Discovery
 from flight_engine.models import DailyRunReport, Notifier, Quote, SearchTask, TaskAudit
 from flight_engine.notify import FileAndConsoleNotifier, TelegramNotifier
 from flight_engine.queue_runner import run_search_queue
@@ -46,9 +49,7 @@ def _derive_dead_weekday_dates(
             if not q.legs or q.direction == "round_trip":
                 continue
             remote = q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
-            quoted_keys.add(
-                (q.direction, remote.strip().upper(), q.legs[0].departure_local.date())
-            )
+            quoted_keys.add((q.direction, remote.strip().upper(), q.legs[0].departure_local.date()))
 
     statuses_by_key: dict[tuple[str, int], set[str]] = {}
 
@@ -211,6 +212,7 @@ async def run_engine(
     # Phase 2: Smart async queue with selected fetcher(s)
     quotes: list[Quote] = []
     audits: list[TaskAudit] = []
+    stats: dict[str, int] = {}
 
     if kiwi_tasks:
         kiwi_fetcher = KiwiQuoteFetcher(profile)
@@ -222,6 +224,7 @@ async def run_engine(
                 kiwi_tasks,
                 kiwi_fetcher,
                 kiwi_rl,
+                stats=stats,
                 split_on_truncated=split_kiwi_task,
             )
             quotes.extend(k_quotes)
@@ -229,6 +232,8 @@ async def run_engine(
 
             # Stage 2: Schedule-pruned Kiwi round-trip pass across all airlines.
             kiwi_rt_tasks = build_kiwi_round_trip_tasks(profile, windows, k_quotes)
+            if profile.all_week:
+                kiwi_rt_tasks.extend(weekday_hub_checks(profile, k_quotes, kiwi_rt_tasks))
             if max_tasks is not None:
                 remaining = max(0, max_tasks - len(k_audits) - len(google_tasks))
                 kiwi_rt_tasks = kiwi_rt_tasks[:remaining]
@@ -242,6 +247,7 @@ async def run_engine(
                     kiwi_rt_tasks,
                     kiwi_fetcher,
                     kiwi_rl,
+                    stats=stats,
                     split_on_truncated=split_kiwi_task,
                 )
                 quotes.extend(rt_quotes)
@@ -253,7 +259,7 @@ async def run_engine(
         google_fetcher = GoogleSsrFetcher()
         try:
             g_quotes, g_audits = await run_search_queue(
-                google_tasks, google_fetcher, profile.rate_limit
+                google_tasks, google_fetcher, profile.rate_limit, stats=stats
             )
             quotes.extend(g_quotes)
             audits.extend(g_audits)
@@ -261,7 +267,10 @@ async def run_engine(
             await google_fetcher.aclose()
 
     # Phase 3: Trip combination, storage, and notifications
-    deals, all_offers = build_trip_deals_and_offers(profile, baggage_rules, windows, quotes)
+    scan = Discovery(profile, today) if profile.all_week else None
+    deals, all_offers = build_trip_deals_and_offers(
+        profile, baggage_rules, windows, quotes, discovery=scan
+    )
     planned_tasks = [*kiwi_tasks, *google_tasks]
     coverage = build_coverage_summary(
         expected_tasks, audits, planned_tasks=planned_tasks, quotes=quotes
@@ -276,7 +285,7 @@ async def run_engine(
         deals=tuple(deals),
         audits=tuple(audits),
         source_counts=discovery.source_counts,
-        coverage=coverage,
+        coverage=replace(coverage, search_stats=stats),
     )
 
     if not is_capped:
@@ -295,6 +304,8 @@ async def run_engine(
             report,
             updated_dead,
             full_offers=all_offers,
+            comparison_scope=scan.scope if scan else None,
+            daily_minima=scan.prices if scan else None,
             discovered_airport_dates=updated_discovered_dates,
         )
     else:

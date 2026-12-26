@@ -24,6 +24,7 @@ _HISTORY_FILE_RE = re.compile(r"^(?:full-)?(\d{4}-\d{2}-\d{2})\.json$")
 class HistoryIntegrityError(RuntimeError):
     """Raised if a run attempts to overwrite or delete earlier-day history data."""
 
+
 # shortcut: flat JSON files committed to Git (Option B) for a single personal user;
 # upgrade to SQLite/Postgres only if querying multi-year analytics across multiple users.
 
@@ -100,15 +101,11 @@ def _verify_earlier_history_intact(snapshot: dict[Path, str]) -> None:
 class NullRunStore:
     """Option A pure stateless store (no files written or read)."""
 
-    def load_dead_weekday_dates(
-        self, origin: str, max_age_days: int
-    ) -> dict[str, dict[int, date]]:
+    def load_dead_weekday_dates(self, origin: str, max_age_days: int) -> dict[str, dict[int, date]]:
         del origin, max_age_days
         return {}
 
-    def load_discovered_airport_dates(
-        self, origin: str, max_age_days: int
-    ) -> dict[str, date]:
+    def load_discovered_airport_dates(self, origin: str, max_age_days: int) -> dict[str, date]:
         del origin, max_age_days
         return {}
 
@@ -118,6 +115,8 @@ class NullRunStore:
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        comparison_scope: list | None = None,
+        daily_minima: dict[str, float] | None = None,
         discovered_airport_dates: dict[str, date] | None = None,
     ) -> None:
         del report, dead_weekday_dates, full_offers, discovered_airport_dates
@@ -132,9 +131,7 @@ class JsonRunStore:
         self._history_dir = self._dir / "history"
         self._today = today
 
-    def load_dead_weekday_dates(
-        self, origin: str, max_age_days: int
-    ) -> dict[str, dict[int, date]]:
+    def load_dead_weekday_dates(self, origin: str, max_age_days: int) -> dict[str, dict[int, date]]:
         if max_age_days <= 0 or not self._cache_path.exists():
             return {}
         now_day = self._today or date.today()
@@ -165,9 +162,7 @@ class JsonRunStore:
             logger.warning("Ignoring unreadable routes_cache.json: %s", exc)
             return {}
 
-    def load_discovered_airport_dates(
-        self, origin: str, max_age_days: int
-    ) -> dict[str, date]:
+    def load_discovered_airport_dates(self, origin: str, max_age_days: int) -> dict[str, date]:
         if max_age_days <= 0 or not self._cache_path.exists():
             return {}
         now_day = self._today or date.today()
@@ -211,6 +206,8 @@ class JsonRunStore:
         dead_weekday_dates: dict[str, dict[int, date]],
         *,
         full_offers: Sequence[FullOffer] | None = None,
+        comparison_scope: list | None = None,
+        daily_minima: dict[str, float] | None = None,
         discovered_airport_dates: dict[str, date] | None = None,
     ) -> None:
         now_day = self._today or date.today()
@@ -256,6 +253,8 @@ class JsonRunStore:
                 "profile_name": report.profile_name,
                 "origin": report.origin,
                 "currency": report.currency,
+                "comparison_scope": comparison_scope,
+                "daily_minima": daily_minima,
                 "offer_count": len(full_offers),
                 "offers": [asdict(offer) for offer in full_offers],
             }

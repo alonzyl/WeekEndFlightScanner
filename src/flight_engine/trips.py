@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
+from math import isfinite
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from flight_engine.calendar_tasks import PatternWindow, weekend_key_for_return
 from flight_engine.config import BaggageRulesConfig, ProfileConfig, clock_to_minutes
 from flight_engine.fetchers.google_ssr import build_booking_url
+from flight_engine.intelligence import Discovery, work_impact
 from flight_engine.models import FlightLeg, FullOffer, Quote, TripDeal
 from flight_engine.sources.geo import airport_city, airport_timezone
 
@@ -43,6 +46,8 @@ def _outbound_tolerance_used(
     tolerance_min: int,
 ) -> int | None:
     """Return tolerance minutes used if outbound departure fits the window, else None."""
+    if win.unrestricted:
+        return 0 if dep_local.date() == win.outbound_date else None
     after_m = clock_to_minutes(win.pattern.outbound_after)
     before_m = clock_to_minutes(win.pattern.outbound_before)
     win_start = datetime.combine(win.outbound_date, time(after_m // 60, after_m % 60))
@@ -64,6 +69,8 @@ def _return_tolerance_used(
     tolerance_min: int,
 ) -> int | None:
     """Return tolerance minutes used if return dep/arr fit the pattern window, else None."""
+    if win.unrestricted:
+        return 0 if dep_local.date() == win.return_date else None
     ret_after_m = clock_to_minutes(win.pattern.return_depart_after)
     ret_dep_min_dt = datetime.combine(win.return_date, time(ret_after_m // 60, ret_after_m % 60))
 
@@ -201,6 +208,7 @@ def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
         pattern_name=d.pattern_name,
         usable_hours=d.usable_hours,
         score=d.score,
+        insights=d.insights,
     )
 
 
@@ -209,6 +217,8 @@ def build_trip_deals_and_offers(
     baggage_rules: BaggageRulesConfig,
     windows: list[PatternWindow],
     quotes: list[Quote],
+    *,
+    discovery: Discovery | None = None,
 ) -> tuple[list[TripDeal], list[FullOffer]]:
     """Pair verified outbound and return quotes into top TripDeals and all FullOffers."""
     metro_map = _airport_to_metro(profile)
@@ -217,6 +227,12 @@ def build_trip_deals_and_offers(
     rt_quotes: list[Quote] = []
 
     for q in quotes:
+        if discovery and (
+            not isfinite(q.price)
+            or len(q.legs) != 1
+            or (q.direction == "round_trip" and len(q.return_legs) != 1)
+        ):
+            continue
         if q.currency.upper() != profile.currency.upper() or not q.legs or q.price <= 0:
             continue
         if q.direction == "outbound":
@@ -233,17 +249,36 @@ def build_trip_deals_and_offers(
     metros = sorted({m for m, _ in out_by_key} & {m for m, _ in ret_by_key})
     raw_candidates: list[_CandidateRecord] = []
 
+    if discovery:
+        days = sorted(
+            {day for _, day in out_by_key} | {q.legs[0].departure_local.date() for q in rt_quotes}
+        )
+        windows = [
+            *windows,
+            *(
+                PatternWindow(profile.patterns[0], day, day + timedelta(days=n), True)
+                for day in days
+                for n in range(2, 8)
+            ),
+        ]
+    windows_by_day: dict[date, list[PatternWindow]] = {}
+    for window in windows:
+        for offset in (0,) if window.unrestricted else (-1, 0, 1):
+            windows_by_day.setdefault(window.outbound_date + timedelta(days=offset), []).append(
+                window
+            )
+
     for metro in metros:
         for win in windows:
             if any(b.overlaps(win.outbound_date, win.return_date) for b in profile.blackout_dates):
                 continue
 
             out_quotes: list[Quote] = []
-            for d_off in (-1, 0, 1):
+            for d_off in (0,) if win.unrestricted else (-1, 0, 1):
                 key = (metro, win.outbound_date + timedelta(days=d_off))
                 out_quotes.extend(out_by_key.get(key, ()))
             ret_quotes: list[Quote] = []
-            for d_off in (0, 1):
+            for d_off in (0,) if win.unrestricted else (0, 1):
                 key = (metro, win.return_date + timedelta(days=d_off))
                 ret_quotes.extend(ret_by_key.get(key, ()))
 
@@ -303,7 +338,17 @@ def build_trip_deals_and_offers(
                     )
                     base_total = out_q.price + ret_q.price
                     total_price = round(base_total + bag_fee, 2)
-                    if total_price > profile.max_budget:
+                    if discovery:
+                        info = discovery.compare(
+                            out_last.destination,
+                            ret_first.origin,
+                            out_first.departure_local,
+                            ret_first.departure_local,
+                            total_price,
+                        )
+                        if win.unrestricted and not info["exceptional_reason"]:
+                            continue
+                    elif total_price > profile.max_budget:
                         continue
 
                     tol_used = max(out_tol, ret_tol)
@@ -320,7 +365,7 @@ def build_trip_deals_and_offers(
                     )
 
                     deal = TripDeal(
-                        pattern_name=win.pattern.name,
+                        pattern_name="all-week" if win.unrestricted else win.pattern.name,
                         destination_city=airport_city(out_last.destination),
                         destination_airports=dest_airports,
                         outbound=out_first,
@@ -386,7 +431,7 @@ def build_trip_deals_and_offers(
         bag_fee, bag_note = _baggage_adjustment(profile, baggage_rules, out_first, ret_first)
         base_total = rt_q.price
         total_price = round(base_total + bag_fee, 2)
-        if total_price > profile.max_budget:
+        if not discovery and total_price > profile.max_budget:
             continue
 
         is_separate = is_mixed or is_diff_airports
@@ -450,7 +495,7 @@ def build_trip_deals_and_offers(
             fx_warn = ""
 
         dest_airports = tuple(sorted({out_last.destination, ret_first.origin}))
-        for win in windows:
+        for win in windows_by_day.get(out_first.departure_local.date(), []):
             if any(b.overlaps(win.outbound_date, win.return_date) for b in profile.blackout_dates):
                 continue
             out_tol = _outbound_tolerance_used(
@@ -467,9 +512,19 @@ def build_trip_deals_and_offers(
             if ret_tol is None:
                 continue
 
+            if discovery:
+                info = discovery.compare(
+                    out_last.destination,
+                    ret_first.origin,
+                    out_first.departure_local,
+                    ret_first.departure_local,
+                    total_price,
+                )
+                if win.unrestricted and not info["exceptional_reason"]:
+                    continue
             tol_used = max(out_tol, ret_tol)
             deal = TripDeal(
-                pattern_name=win.pattern.name,
+                pattern_name="all-week" if win.unrestricted else win.pattern.name,
                 destination_city=airport_city(out_last.destination),
                 destination_airports=dest_airports,
                 outbound=out_first,
@@ -508,6 +563,8 @@ def build_trip_deals_and_offers(
     for rec in raw_candidates:
         deal = rec.deal
         key = (
+            deal.outbound.destination,
+            deal.inbound.origin,
             deal.outbound.carrier,
             deal.outbound.flight_number,
             deal.outbound.departure_local,
@@ -519,15 +576,19 @@ def build_trip_deals_and_offers(
         if prev is None or (
             deal.total_price,
             deal.is_separate_tickets,
+            deal.pattern_name == "all-week",
             deal.tolerance_minutes_used,
         ) < (
             prev.deal.total_price,
             prev.deal.is_separate_tickets,
+            prev.deal.pattern_name == "all-week",
             prev.deal.tolerance_minutes_used,
         ):
             dedup[key] = rec
 
     unique = list(dedup.values())
+    if discovery:
+        return _rank_global(unique, windows, discovery, metro_map)
     max_hours = max(r.deal.usable_hours for r in unique) or 1.0
     scored: list[_CandidateRecord] = []
     for rec in unique:
@@ -629,6 +690,111 @@ def build_trip_deals_and_offers(
         if len(selected) >= profile.top_deals_limit:
             break
     return selected, all_offers
+
+
+def _rank_global(
+    records: list[_CandidateRecord],
+    windows: list[PatternWindow],
+    scan: Discovery,
+    metros: dict[str, str],
+) -> tuple[list[TripDeal], list[FullOffer]]:
+    p = scan.profile
+    patterns = {w.pattern.name: w.pattern for w in windows if not w.unrestricted}
+    offers = []
+    pools = {"exact": [], "flexible": [], "exceptional": []}
+    for rec in records:
+        d = rec.deal
+        out, back = d.outbound, d.inbound
+        info = scan.compare(
+            out.destination, back.origin, out.departure_local, back.departure_local, d.total_price
+        )
+        info.update(work_impact(out.departure_local, back.arrival_local))
+        deviations = []
+        pat = patterns.get(d.pattern_name)
+        if pat and d.tolerance_minutes_used:
+            if not (
+                out.departure_local.weekday() == pat.outbound_weekday
+                and pat.outbound_after
+                <= out.departure_local.strftime("%H:%M")
+                <= pat.outbound_before
+            ):
+                deviations.append(
+                    f"Outside {pat.outbound_day} outbound {pat.outbound_after}-"
+                    f"{pat.outbound_before}"
+                )
+            if (
+                back.departure_local.weekday() == pat.return_weekday
+                and back.departure_local.strftime("%H:%M") < pat.return_depart_after
+            ):
+                deviations.append(f"Return before {pat.return_depart_after}")
+            if (
+                back.arrival_local.weekday() != pat.return_weekday
+                and back.arrival_local.strftime("%H:%M") > pat.return_arrive_before_next_day
+            ):
+                deviations.append(f"Landing after {pat.return_arrive_before_next_day}")
+        match = "history_only"
+        if (
+            pat
+            and d.total_price < p.preferred_budget
+            and info["vacation_days"] <= 1
+            and not info["late_for_work"]
+        ):
+            match = "flexible" if d.tolerance_minutes_used else "exact"
+        elif info["exceptional_reason"]:
+            match = "exceptional"
+        info.update(match=match, deviations=deviations)
+        value = p.price_weight * max(0, 1 - d.total_price / p.max_budget) + p.time_weight * min(
+            d.usable_hours / 72, 1
+        )
+        score = value + (info["discount_pct"] or 0) / 100 - 0.05 * info["vacation_days"]
+        d = replace(d, insights=info, score=round(score, 4))
+        offers.append(_to_full_offer(replace(rec, deal=d)))
+        if match in pools and not d.baggage_note.startswith("Check"):
+            pools[match].append((d, rec.weekend_key))
+
+    selected = []
+    cities = Counter()
+    weeks = Counter()
+
+    def pick(group: str, limit: int):
+        for deal, week in sorted(
+            pools[group],
+            key=lambda item: (
+                -item[0].score,
+                item[0].total_price,
+                item[0].outbound.departure_local,
+            ),
+        ):
+            if len(selected) >= limit:
+                break
+            airport = deal.outbound.destination
+            exceptional = group == "exceptional"
+            city = (exceptional, metros.get(airport, airport))
+            if (
+                p.max_deals_per_destination is not None
+                and cities[city] >= p.max_deals_per_destination
+            ):
+                continue
+            if (
+                p.max_deals_per_weekend is not None
+                and weeks[exceptional, week] >= p.max_deals_per_weekend
+            ):
+                continue
+            cities[city] += 1
+            weeks[exceptional, week] += 1
+            selected.append(deal)
+
+    # Reserve up to a fifth for exceptional fares, then backfill unclaimed slots.
+    limit = p.top_deals_limit
+    reserve = min(limit // 5, len(pools["exceptional"]))
+    for group in ("exact", "flexible"):
+        pick(group, limit - reserve)
+    pick("exceptional", limit)
+    if len(selected) < limit and reserve:
+        for group in ("exact", "flexible"):
+            pools[group] = [row for row in pools[group] if row[0] not in selected]
+            pick(group, limit)
+    return selected, sorted(offers, key=lambda o: (o.outbound_date, o.return_date, o.price))
 
 
 def build_trip_deals(
