@@ -1,0 +1,10 @@
+{
+  "timezone": "Asia/Jerusalem",
+  "dispatch_at": "07:00",
+  "monitor_until": "14:50",
+  "poll_minutes": 10,
+  "repository": "alonzyl/WeekEndFlightScanner",
+  "workflow": "daily_flights.yml",
+  "branch": "main",
+  "event": "workflow_dispatch"
+}
