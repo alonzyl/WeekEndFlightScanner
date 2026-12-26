@@ -46,7 +46,7 @@ def _outbound_tolerance_used(
     tolerance_min: int,
 ) -> int | None:
     """Return tolerance minutes used if outbound departure fits the window, else None."""
-    if win.unrestricted:
+    if win.unrestricted or win.pattern is None:
         return 0 if dep_local.date() == win.outbound_date else None
     after_m = clock_to_minutes(win.pattern.outbound_after)
     before_m = clock_to_minutes(win.pattern.outbound_before)
@@ -69,7 +69,7 @@ def _return_tolerance_used(
     tolerance_min: int,
 ) -> int | None:
     """Return tolerance minutes used if return dep/arr fit the pattern window, else None."""
-    if win.unrestricted:
+    if win.unrestricted or win.pattern is None:
         return 0 if dep_local.date() == win.return_date else None
     ret_after_m = clock_to_minutes(win.pattern.return_depart_after)
     ret_dep_min_dt = datetime.combine(win.return_date, time(ret_after_m // 60, ret_after_m % 60))
@@ -100,7 +100,7 @@ def _window_deviations(
     win: PatternWindow,
 ) -> tuple[str, ...]:
     """Return human-readable schedule deviations when a candidate relies on tolerance."""
-    if win.unrestricted:
+    if win.unrestricted or win.pattern is None:
         return ()
     pat = win.pattern
     deviations: list[str] = []
@@ -251,15 +251,15 @@ def _to_full_offer(rec: _CandidateRecord) -> FullOffer:
     )
 
 
-def build_trip_deals_and_offers(
+def build_trip_report_deals(
     profile: ProfileConfig,
     baggage_rules: BaggageRulesConfig,
     windows: list[PatternWindow],
     quotes: list[Quote],
     *,
     discovery: Discovery | None = None,
-) -> tuple[list[TripDeal], list[FullOffer]]:
-    """Pair verified outbound and return quotes into top TripDeals and all FullOffers."""
+) -> tuple[list[TripDeal], list[TripDeal], list[FullOffer]]:
+    """Pair verified quotes into (top_deals, uncapped_cheap_deals, all_offers)."""
     metro_map = _airport_to_metro(profile)
     out_by_key: dict[tuple[str, date], list[Quote]] = {}
     ret_by_key: dict[tuple[str, date], list[Quote]] = {}
@@ -292,12 +292,13 @@ def build_trip_deals_and_offers(
         days = sorted(
             {day for _, day in out_by_key} | {q.legs[0].departure_local.date() for q in rt_quotes}
         )
+        base_pat = profile.patterns[0] if profile.patterns else None
         windows = [
             *windows,
             *(
-                PatternWindow(profile.patterns[0], day, day + timedelta(days=n), True)
+                PatternWindow(base_pat, day, day + timedelta(days=n), True)
                 for day in days
-                for n in range(2, 8)
+                for n in range(profile.min_nights, profile.max_nights + 1)
             ),
         ]
     windows_by_day: dict[date, list[PatternWindow]] = {}
@@ -624,7 +625,7 @@ def build_trip_deals_and_offers(
             )
 
     if not raw_candidates:
-        return [], []
+        return [], [], []
 
     dedup: dict[tuple[object, ...], _CandidateRecord] = {}
     for rec in raw_candidates:
@@ -713,7 +714,7 @@ def build_trip_deals_and_offers(
                 picked_indices.add(idx)
                 wk_count += 1
                 if len(selected) >= profile.top_deals_limit:
-                    return selected, all_offers
+                    return selected, [], all_offers
                 if wk_count >= per_weekend_cap:
                     break
 
@@ -734,17 +735,17 @@ def build_trip_deals_and_offers(
                     selected.append(rec.deal)
                     wk_count += 1
                     if len(selected) >= profile.top_deals_limit:
-                        return selected, all_offers
+                        return selected, [], all_offers
                     if wk_count >= per_weekend_cap:
                         break
-        return selected, all_offers
+        return selected, [], all_offers
 
     scored_recs = sorted(
         scored,
         key=lambda r: (-r.deal.score, r.deal.total_price, -r.deal.usable_hours),
     )
     if per_dest_cap is None:
-        return [r.deal for r in scored_recs[: profile.top_deals_limit]], all_offers
+        return [r.deal for r in scored_recs[: profile.top_deals_limit]], [], all_offers
 
     selected = []
     counts_by_metro = {}
@@ -756,7 +757,22 @@ def build_trip_deals_and_offers(
         selected.append(rec.deal)
         if len(selected) >= profile.top_deals_limit:
             break
-    return selected, all_offers
+    return selected, [], all_offers
+
+
+def build_trip_deals_and_offers(
+    profile: ProfileConfig,
+    baggage_rules: BaggageRulesConfig,
+    windows: list[PatternWindow],
+    quotes: list[Quote],
+    *,
+    discovery: Discovery | None = None,
+) -> tuple[list[TripDeal], list[FullOffer]]:
+    """Pair verified outbound and return quotes into top TripDeals and all FullOffers."""
+    deals, _, offers = build_trip_report_deals(
+        profile, baggage_rules, windows, quotes, discovery=discovery
+    )
+    return deals, offers
 
 
 def _rank_global(
@@ -764,11 +780,19 @@ def _rank_global(
     windows: list[PatternWindow],
     scan: Discovery,
     metros: dict[str, str],
-) -> tuple[list[TripDeal], list[FullOffer]]:
+) -> tuple[list[TripDeal], list[TripDeal], list[FullOffer]]:
     p = scan.profile
-    patterns = {w.pattern.name: w.pattern for w in windows if not w.unrestricted}
+    patterns = {
+        w.pattern.name: w.pattern for w in windows if not w.unrestricted and w.pattern is not None
+    }
     offers = []
-    pools = {"exact": [], "flexible": [], "exceptional": []}
+    pools: dict[str, list[tuple[TripDeal, tuple[int, int], str]]] = {
+        "exact": [],
+        "flexible": [],
+        "exceptional": [],
+    }
+    cheap_pool: list[tuple[TripDeal, tuple[int, int], str]] = []
+    exc_budget = max(p.max_budget, p.exceptional_budget, EXCEPTIONAL_BUDGET)
     for rec in records:
         d = rec.deal
         out, back = d.outbound, d.inbound
@@ -793,16 +817,44 @@ def _rank_global(
             match = "exceptional"
         info.update(match=match, deviations=deviations)
         budget_cap = (
-            max(p.max_budget, EXCEPTIONAL_BUDGET) if match == "exceptional" else p.max_budget
+            exc_budget if (match == "exceptional" or info["exceptional_reason"]) else p.max_budget
         )
         value = p.price_weight * max(0, 1 - d.total_price / budget_cap) + p.time_weight * min(
             d.usable_hours / 72, 1
         )
-        score = value + (info["discount_pct"] or 0) / 100 - 0.05 * info["vacation_days"]
+        pos_discount = max(0.0, float(info["discount_pct"] or 0.0))
+        score = value + pos_discount / 100 - 0.05 * info["vacation_days"]
         d = replace(d, insights=info, score=round(score, 4))
         offers.append(_to_full_offer(replace(rec, deal=d)))
         if match in pools and rec.baggage_included:
             pools[match].append((d, rec.weekend_key, rec.destination_airport))
+        if info["exceptional_reason"] and rec.baggage_included:
+            cheap_pool.append((d, rec.weekend_key, rec.destination_airport))
+
+    def _pick_cheap(max_count: int) -> list[TripDeal]:
+        picked: list[TripDeal] = []
+        if max_count <= 0:
+            return picked
+        cheap_cities: Counter[str] = Counter()
+        for deal, _, airport in sorted(
+            cheap_pool,
+            key=lambda item: (
+                -item[0].score,
+                item[0].total_price,
+                item[0].outbound.departure_local,
+            ),
+        ):
+            if len(picked) >= max_count:
+                break
+            city_key = metros.get(airport, airport)
+            if (
+                p.max_deals_per_destination is not None
+                and cheap_cities[city_key] >= p.max_deals_per_destination
+            ):
+                continue
+            cheap_cities[city_key] += 1
+            picked.append(deal)
+        return picked
 
     selected = []
     cities = Counter()
@@ -835,17 +887,27 @@ def _rank_global(
             weeks[exceptional, week] += 1
             selected.append(deal)
 
-    # Reserve up to a fifth for exceptional fares, then backfill unclaimed slots.
+    # When patterns exist, keep weekend-first `selected` plus a separate uncapped `cheap_deals`;
+    # when patterns are empty (worldwide cheap-deals profile), `selected` IS the cheap-deals list.
     limit = p.top_deals_limit
-    reserve = min(limit // 5, len(pools["exceptional"]))
-    for group in ("exact", "flexible"):
-        pick(group, limit - reserve)
-    pick("exceptional", limit)
-    if len(selected) < limit and reserve:
+    if not p.patterns:
+        selected = _pick_cheap(limit)
+        cheap_deals: list[TripDeal] = []
+    else:
+        cheap_deals = _pick_cheap(p.cheap_deals_limit)
+        reserve = min(limit // 5, len(pools["exceptional"]))
         for group in ("exact", "flexible"):
-            pools[group] = [row for row in pools[group] if row[0] not in selected]
-            pick(group, limit)
-    return selected, sorted(offers, key=lambda o: (o.outbound_date, o.return_date, o.price))
+            pick(group, limit - reserve)
+        pick("exceptional", limit)
+        if len(selected) < limit and reserve:
+            for group in ("exact", "flexible"):
+                pools[group] = [row for row in pools[group] if row[0] not in selected]
+                pick(group, limit)
+    return (
+        selected,
+        cheap_deals,
+        sorted(offers, key=lambda o: (o.outbound_date, o.return_date, o.price)),
+    )
 
 
 def build_trip_deals(

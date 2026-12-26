@@ -53,6 +53,7 @@ def _insight_tags(d: TripDeal) -> list[str]:
         reason = info.get("exceptional_reason")
         reason_labels = {
             "under_100": "under $100",
+            "under_threshold": "cheap fare",
             "discount": "deep discount",
             "new_low": "new low",
         }
@@ -60,6 +61,17 @@ def _insight_tags(d: TripDeal) -> list[str]:
         tags.append(f"exceptional ({suffix})" if suffix else "exceptional")
     elif match in ("exact", "flexible"):
         tags.append(str(match))
+
+    tier = info.get("deal_tier")
+    tier_labels = {
+        "error_fare": "error fare",
+        "flash_sale": "flash sale",
+        "price_drop": "price drop",
+    }
+    if str(tier) in tier_labels:
+        tags.append(tier_labels[str(tier)])
+    if info.get("is_new_drop"):
+        tags.append("NEW DROP")
 
     discount = info.get("discount_pct")
     med = info.get("median")
@@ -132,6 +144,23 @@ def render_markdown_report(report: DailyRunReport) -> str:
             if deviations:
                 lines.append(f"   - Deviations: {'; '.join(deviations)}")
             lines.append(f"   - {d.baggage_note}")
+            for label, url in d.booking_links:
+                lines.append(f"   - [Book {label}]({url})")
+
+    if report.cheap_deals and report.cheap_deals != report.deals:
+        lines.extend(
+            ["", f"## All-Week Cheapest Deals & Price Drops ({len(report.cheap_deals)})", ""]
+        )
+        for i, d in enumerate(report.cheap_deals, start=1):
+            airports = "/".join(d.destination_airports)
+            tags = _insight_tags(d)
+            tag_str = f" _({', '.join(tags)})_" if tags else ""
+            lines.append(
+                f"{i}. **{d.destination_city} ({airports}) — "
+                f"{d.currency} {d.total_price:.0f}** | "
+                f"{d.outbound.departure_local:%a %d %b} -> {d.inbound.departure_local:%a %d %b}"
+                f"{tag_str}"
+            )
             for label, url in d.booking_links:
                 lines.append(f"   - [Book {label}]({url})")
 
@@ -770,6 +799,7 @@ class TelegramNotifier:
         client: httpx.AsyncClient | None = None,
         timeout: float = 20.0,
         send_html_attachment: bool = True,
+        delta_only: bool = False,
     ) -> None:
         self._token = (
             bot_token if bot_token is not None else os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -780,11 +810,32 @@ class TelegramNotifier:
         self._client = client
         self._timeout = timeout
         self._send_html_attachment = send_html_attachment
+        self._delta_only = delta_only
 
     async def send(self, report: DailyRunReport) -> None:
         if not self._token or not self._chat_id:
             logger.warning("Skipping Telegram: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID unset")
             return
+
+        if self._delta_only:
+            pool = report.cheap_deals or report.deals
+            new_drops = tuple(d for d in pool if d.insights.get("is_new_drop"))
+            if not new_drops:
+                logger.info("Skipping Telegram: no new price drops (delta_only=True)")
+                return
+            report = DailyRunReport(
+                run_date=report.run_date,
+                profile_name=f"{report.profile_name} (new drops)",
+                origin=report.origin,
+                currency=report.currency,
+                discovered_airports=report.discovered_airports,
+                iaa_physical_only_airports=report.iaa_physical_only_airports,
+                deals=new_drops,
+                audits=report.audits,
+                source_counts=report.source_counts,
+                coverage=report.coverage,
+                cheap_deals=new_drops,
+            )
 
         msg_url = f"https://api.telegram.org/bot{self._token}/sendMessage"
         doc_url = f"https://api.telegram.org/bot{self._token}/sendDocument"

@@ -114,13 +114,21 @@ class ProfileConfig(BaseModel):
     exclude_countries: list[str] = Field(default_factory=list)
 
     horizon_months: int = Field(default=5, ge=1, le=11)
+    date_start: date | None = None
+    date_end: date | None = None
     all_week: bool = False
+    min_nights: int = Field(default=2, ge=1, le=30)
+    max_nights: int = Field(default=7, ge=1, le=60)
     adults: int = Field(default=1, ge=1, le=9)
     cabin: Literal["economy", "premium-economy", "business", "first"] = "economy"
     max_stops: int = Field(default=0, ge=0, le=2)
     currency: str = "USD"
     preferred_budget: float = Field(default=300.0, gt=0)
     max_budget: float = Field(default=350.0, gt=0)
+    exceptional_price: float = Field(default=100.0, gt=0)
+    exceptional_budget: float = Field(default=500.0, gt=0)
+    exceptional_discount_pct: float = Field(default=40.0, ge=5.0, le=95.0)
+    new_low_discount_pct: float = Field(default=20.0, ge=5.0, le=95.0)
     baggage: Literal["personal_item", "cabin_bag"] = "personal_item"
 
     allow_mixed_airlines: bool = True
@@ -130,21 +138,27 @@ class ProfileConfig(BaseModel):
     time_weight: float = Field(default=0.45, ge=0.0, le=1.0)
 
     save_history: bool = True
-    fetcher: Literal["google", "kiwi", "both"] = "google"
+    fetcher: Literal["google", "kiwi", "skyscanner", "both", "all"] = "google"
+    skyscanner_top_deals: int = Field(default=0, ge=0, le=50)
     data_dir: str = "data"
     report_dir: str = "reports"
     negative_cache_days: int = Field(default=7, ge=0, le=30)
     discovery_cache_days: int = Field(default=45, ge=0, le=365)
     seed_airports: list[str] = Field(default_factory=list)
     top_deals_limit: int = Field(default=25, ge=1, le=100)
+    cheap_deals_limit: int = Field(default=25, ge=0, le=200)
     max_deals_per_destination: int | None = Field(default=2, ge=0, le=20)
     max_deals_per_weekend: int | None = Field(default=3, ge=0, le=20)
     blackout_dates: list[BlackoutDateRange] = Field(default_factory=list)
 
     legacy_rt_hubs: list[str] = Field(default_factory=list)
+    rt_sample_nights: list[int] = Field(default_factory=list)
+    rt_step_days: int = Field(default=4, ge=1, le=14)
+    rt_only: bool = False
+    direct_airlines: list[Literal["ryanair", "easyjet"]] = Field(default_factory=list)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     metro_groups: dict[str, list[str]] = Field(default_factory=dict)
-    patterns: list[TravelPattern] = Field(min_length=1)
+    patterns: list[TravelPattern] = Field(default_factory=list)
 
     @field_validator("origin")
     @classmethod
@@ -170,10 +184,21 @@ class ProfileConfig(BaseModel):
         for raw in v:
             code = raw.strip().upper()
             if not _CODE3_RE.match(code):
-                raise ValueError(f"seed_airports must contain 3-letter IATA codes, got {raw!r}")
+                raise ValueError(f"airport list must contain 3-letter IATA codes, got {raw!r}")
             if code not in seen:
                 seen.add(code)
                 cleaned.append(code)
+        return cleaned
+
+    @field_validator("rt_sample_nights")
+    @classmethod
+    def _valid_rt_sample_nights(cls, v: list[int]) -> list[int]:
+        cleaned: list[int] = []
+        for n in v:
+            if n < 1 or n > 60:
+                raise ValueError(f"rt_sample_nights entries must be 1..60, got {n!r}")
+            if n not in cleaned:
+                cleaned.append(n)
         return cleaned
 
     @field_validator("max_deals_per_destination", "max_deals_per_weekend")
@@ -185,6 +210,18 @@ class ProfileConfig(BaseModel):
     def _check_budget(self) -> ProfileConfig:
         if self.preferred_budget > self.max_budget:
             raise ValueError("preferred_budget cannot exceed max_budget")
+        if self.min_nights > self.max_nights:
+            raise ValueError("min_nights cannot exceed max_nights")
+        if self.exceptional_price > self.exceptional_budget:
+            raise ValueError("exceptional_price cannot exceed exceptional_budget")
+        if (
+            self.date_start is not None
+            and self.date_end is not None
+            and self.date_start > self.date_end
+        ):
+            raise ValueError("date_start cannot be after date_end")
+        if not self.all_week and not self.patterns:
+            raise ValueError("patterns must be non-empty when all_week is false")
         return self
 
 

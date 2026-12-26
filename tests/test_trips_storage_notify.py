@@ -524,6 +524,7 @@ def test_per_weekend_ranking_prevents_far_off_crowding_and_persists_all_offers(t
         "discovered_airports",
         "iaa_physical_only_airports",
         "deals",
+        "cheap_deals",
         "audits",
         "source_counts",
         "coverage",
