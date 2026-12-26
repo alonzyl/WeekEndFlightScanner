@@ -317,8 +317,8 @@ def test_bri_deb_ias_planned_with_old_negative_cache_when_pruning_disabled(tmp_p
             for t in batches
             if code in (t.destinations if t.direction == "outbound" else t.origins)
         ]
-        # 141 non-blackout dates each way, no duplicate weekend spans.
-        assert len(planned_slots) == 282
+        # 142 non-blackout dates each way (incl. +1 day for final post-midnight return).
+        assert len(planned_slots) == 284
 
 
 def test_build_coverage_summary_counts_all_slot_states_per_airport():

@@ -221,3 +221,296 @@ async def test_split_collision():
         split_on_truncated=lambda _: [replace(child, task_id="split")],
     )
     assert len(calls) == 2
+
+
+async def test_alias_gets_resolved_audit_when_source_splits():
+    task = build_search_tasks(P, [RouteHint("PRG", "test")], MON)[0][0]
+    alias = replace(task, task_id="alias")
+    h0 = replace(task, task_id="h0", latest_dep_hour=11)
+    h1 = replace(task, task_id="h1", earliest_dep_hour=12)
+
+    class Provider:
+        name = "test"
+
+        async def fetch(self, t):
+            if t == task:
+                return [], TaskAudit(t.task_id, t.direction, "PRG", str(MON), "truncated")
+            return [], TaskAudit(
+                t.task_id,
+                t.direction,
+                "PRG",
+                str(MON),
+                "ok" if t.task_id == "h0" else "empty",
+                quotes_found=2 if t.task_id == "h0" else 0,
+                airport_quotes={"PRG": 2} if t.task_id == "h0" else {},
+            )
+
+    _, audits = await run_search_queue(
+        [task, alias],
+        Provider(),
+        P.rate_limit,
+        split_on_truncated=lambda _: [h0, h1],
+    )
+    by_id = {a.task_id: a for a in audits}
+    assert "alias" in by_id
+    assert by_id["alias"].status == "ok"
+    assert by_id["alias"].quotes_found == 2
+
+
+def test_discovery_history_filtering_and_compact_minima(tmp_path):
+    import json
+
+    from flight_engine.intelligence import Discovery
+
+    hist = tmp_path / "history"
+    hist.mkdir()
+    p = P.model_copy(update={"data_dir": str(tmp_path)})
+    scope = [p.origin, p.currency, p.adults, p.cabin, p.baggage, p.max_stops]
+    key = "PRG:PRG:2027-04-05:2027-04-08"
+
+    # 1. Compact minima file with valid price + bool (must be ignored)
+    d1 = MON - timedelta(days=1)
+    (hist / f"minima-{d1}.json").write_text(
+        json.dumps(
+            {
+                "run_date": str(d1),
+                "comparison_scope": scope,
+                "daily_minima": {key: 210, "BAD:BAD:2027-04-05:2027-04-08": True},
+            },
+            separators=(",", ":"),
+        )
+    )
+    # 2. Legacy full snapshot (no comparison_scope) -> rejected
+    d2 = MON - timedelta(days=2)
+    (hist / f"full-{d2}.json").write_text(
+        json.dumps({"run_date": str(d2), "daily_minima": {key: 50}})
+    )
+    # 3. Mismatched scope (different max_stops) -> rejected
+    d3 = MON - timedelta(days=3)
+    (hist / f"minima-{d3}.json").write_text(
+        json.dumps(
+            {
+                "run_date": str(d3),
+                "comparison_scope": [*scope[:-1], 1],
+                "daily_minima": {key: 60},
+            }
+        )
+    )
+    # 4. Corrupt JSON -> skipped safely
+    d4 = MON - timedelta(days=4)
+    (hist / f"minima-{d4}.json").write_text("{not-json")
+    # 5. Fallback to full-*.json when minima-*.json absent
+    d5 = MON - timedelta(days=5)
+    (hist / f"full-{d5}.json").write_text(
+        json.dumps(
+            {
+                "run_date": str(d5),
+                "comparison_scope": scope,
+                "daily_minima": {key: 250},
+            }
+        )
+    )
+
+    scan = Discovery(p, MON)
+    assert scan.history == {key: [210, 250]}
+
+
+def test_rank_global_backfill_preferred_budget_late_work_and_exceptional_price(tmp_path):
+    from flight_engine.config import BaggageRulesConfig, CarrierBaggageRule
+    from flight_engine.intelligence import Discovery
+    from flight_engine.trips import build_trip_deals_and_offers
+
+    # Exact preferred_budget ($300) and late_for_work (05:30 Sun landing within 120m tol) qualify
+    p = P.model_copy(
+        update={
+            "data_dir": str(tmp_path),
+            "top_deals_limit": 5,
+            "max_deals_per_destination": 1,
+            "max_deals_per_weekend": 1,
+        }
+    )
+    thu = MON + timedelta(days=3)
+    sun_late = datetime.combine(thu + timedelta(days=3), datetime.min.time()).replace(
+        hour=5, minute=30
+    )
+    quotes_late = [
+        Quote(
+            "outbound",
+            150.0,
+            "USD",
+            (
+                FlightLeg(
+                    "W6",
+                    "Wizz",
+                    "10",
+                    "TLV",
+                    "PRG",
+                    datetime.combine(thu, datetime.min.time()).replace(hour=21),
+                    datetime.combine(thu, datetime.min.time()).replace(hour=23, minute=30),
+                    150,
+                ),
+            ),
+            "test",
+        ),
+        Quote(
+            "return",
+            150.0,
+            "USD",
+            (
+                FlightLeg(
+                    "W6",
+                    "Wizz",
+                    "11",
+                    "PRG",
+                    "TLV",
+                    sun_late - timedelta(hours=3),
+                    sun_late,
+                    180,
+                ),
+            ),
+            "test",
+        ),
+    ]
+    windows = build_search_tasks(p, [], MON)[1]
+    deals, _ = build_trip_deals_and_offers(
+        p, RULES, windows, quotes_late, discovery=Discovery(p, MON)
+    )
+    assert len(deals) == 1
+    assert deals[0].total_price == 300.0
+    assert deals[0].insights["match"] == "flexible"
+    assert deals[0].insights["late_for_work"] is True
+    assert any("Landing after" in d for d in deals[0].insights["deviations"])
+
+    # Backfill: 2 exceptional deals for same city/week -> cap=1 leaves 1 slot to backfill exact
+    p2 = p.model_copy(update={"top_deals_limit": 5, "max_deals_per_weekend": 5})
+    scan = Discovery(p2, MON)
+    # 5 exact deals across different cities + 2 exceptional for PRG (capped to 1)
+    q_backfill = (
+        pair(MON, 80, airport="PRG")
+        + pair(MON + timedelta(days=1), 85, nights=2, airport="PRG")
+        + pair(thu, 150, 21, 2, airport="ATH")
+        + pair(thu, 160, 21, 2, airport="BUD")
+        + pair(thu, 170, 21, 2, airport="VIE")
+        + pair(thu, 180, 21, 2, airport="FCO")
+    )
+    deals2, _ = build_trip_deals_and_offers(p2, RULES, windows, q_backfill, discovery=scan)
+    assert len(deals2) == 5
+    assert sum(1 for d in deals2 if d.insights["match"] == "exceptional") == 1
+    assert sum(1 for d in deals2 if d.insights["match"] == "exact") == 4
+
+    # Exceptional price scoring differentiates $360 vs $495 (above max_budget=$350)
+    scan3 = Discovery(p2, MON)
+    key_a = f"ATH:ATH:{MON}:{MON + timedelta(days=3)}"
+    key_b = f"BUD:BUD:{MON}:{MON + timedelta(days=3)}"
+    scan3.history[key_a] = [900.0] * 7
+    scan3.history[key_b] = [1000.0] * 7
+    deals3, _ = build_trip_deals_and_offers(
+        p2,
+        RULES,
+        [],
+        pair(MON, 495, airport="BUD") + pair(MON, 360, airport="ATH"),
+        discovery=scan3,
+    )
+    assert deals3[0].outbound.destination == "ATH"
+    assert deals3[0].score > deals3[1].score
+
+    # Carrier without personal_item_included is excluded via baggage_included flag
+    strict_rules = BaggageRulesConfig(
+        default=CarrierBaggageRule(personal_item_included=False, cabin_trolley_fee_usd=35.0)
+    )
+    deals_no_bag, offers_no_bag = build_trip_deals_and_offers(
+        p2,
+        strict_rules,
+        windows,
+        pair(thu, 150, 21, 2, airport="ATH"),
+        discovery=Discovery(p2, MON),
+    )
+    assert deals_no_bag == []
+    assert len(offers_no_bag) == 1
+
+
+def test_weekday_hub_checks_selection_and_normalization():
+    from flight_engine.fetchers.kiwi_graphql import weekday_hub_checks
+    from flight_engine.models import SearchTask
+
+    p = P.model_copy(update={"legacy_rt_hubs": ["prg"], "max_stops": 1})
+    # Outbound/return pairs in same ISO week:
+    # MON->WED ($100, covered by `planned`), MON->THU ($50+$30=$80), TUE->THU ($30+$30=$60).
+    quotes = [
+        *pair(MON, 100, nights=2, airport="PRG"),
+        *pair(MON + timedelta(days=1), 60, nights=2, airport="PRG"),
+    ]
+    # Lowercase currency should still match
+    quotes = [replace(q, currency="usd") for q in quotes]
+    planned = [
+        SearchTask(
+            task_id="rt-existing",
+            direction="round_trip",
+            origins=("TLV",),
+            destinations=("PRG",),
+            departure_date=MON,
+            return_date=MON + timedelta(days=2),
+        )
+    ]
+    tasks = weekday_hub_checks(p, quotes, planned)
+    assert len(tasks) == 1
+    assert tasks[0].destinations == ("PRG",)
+    assert tasks[0].departure_date == MON + timedelta(days=1)
+    assert tasks[0].return_date == MON + timedelta(days=3)
+    assert tasks[0].max_stops == 1
+
+
+def test_all_week_covers_final_horizon_post_midnight_return():
+    p = P.model_copy(update={"horizon_months": 1, "blackout_dates": []})
+    tasks, _ = build_search_tasks(p, [RouteHint("PRG", "test")], MON)
+    horizon_end = MON + timedelta(days=32)
+    return_dates = {t.departure_date for t in tasks if t.direction == "return"}
+    assert horizon_end + timedelta(days=1) in return_dates
+
+
+def test_notify_renders_insights_and_search_stats(tmp_path):
+    from flight_engine.intelligence import Discovery
+    from flight_engine.models import CoverageSummary, DailyRunReport
+    from flight_engine.notify import (
+        render_html_report,
+        render_markdown_report,
+        render_telegram_messages,
+    )
+    from flight_engine.trips import build_trip_deals_and_offers
+
+    p = P.model_copy(update={"data_dir": str(tmp_path)})
+    windows = build_search_tasks(p, [], MON)[1]
+    deals, _ = build_trip_deals_and_offers(
+        p,
+        RULES,
+        windows,
+        pair(MON, 80, airport="PRG") + pair(MON + timedelta(days=3), 200, 19, 2, airport="ATH"),
+        discovery=Discovery(p, MON),
+    )
+    report = DailyRunReport(
+        run_date=MON,
+        profile_name=p.name,
+        origin=p.origin,
+        currency=p.currency,
+        discovered_airports=("PRG", "ATH"),
+        iaa_physical_only_airports=(),
+        deals=tuple(deals),
+        audits=(),
+        source_counts={"test": 2},
+        coverage=CoverageSummary(
+            expected_slots=2,
+            queried=2,
+            search_stats={"unique_searches": 2, "cache_hits": 1, "attempts": 3, "retries": 1},
+        ),
+    )
+    md = render_markdown_report(report)
+    html_doc = render_html_report(report)
+    tg = "\n".join(render_telegram_messages(report))
+    for rendered in (md, html_doc, tg):
+        assert "exceptional (under $100)" in rendered
+        assert "flexible" in rendered
+        assert "Outside thu outbound" in rendered
+        assert "vac day" in rendered
+    assert "cache_hits=1" in md
+    assert "Cache Hits" in html_doc
+    assert "cache_hits=1" in tg

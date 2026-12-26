@@ -45,13 +45,15 @@ class Discovery:
             profile.adults,
             profile.cabin,
             profile.baggage,
+            profile.max_stops,
         ]
         if not profile.save_history:
             return
         folder = Path(profile.data_dir) / "history"
         for age in range(1, 91):
             day = today - timedelta(days=age)
-            path = folder / f"full-{day}.json"
+            minima_path = folder / f"minima-{day}.json"
+            path = minima_path if minima_path.exists() else folder / f"full-{day}.json"
             if not path.exists():
                 continue
             try:
@@ -60,7 +62,11 @@ class Discovery:
                 if data.get("comparison_scope") != self.scope or data.get("run_date") != str(day):
                     continue
                 for key, price in data["daily_minima"].items():
-                    if isinstance(price, (int, float)) and 0 < price < float("inf"):
+                    if (
+                        isinstance(price, (int, float))
+                        and not isinstance(price, bool)
+                        and 0 < price < float("inf")
+                    ):
                         self.history.setdefault(key, []).append(price)
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 logging.warning("Skipping invalid flight history %s", path)

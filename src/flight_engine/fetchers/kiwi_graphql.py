@@ -6,6 +6,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
+from math import isfinite
 
 import httpx
 
@@ -445,23 +446,32 @@ def weekday_hub_checks(
     profile: ProfileConfig, quotes: list[Quote], planned: list[SearchTask]
 ) -> list[SearchTask]:
     """Probe one promising non-weekend date pair per hub and ISO week."""
-    covered = {(code, t.departure_date, t.return_date) for t in planned for code in t.destinations}
+    hubs = {h.strip().upper() for h in profile.legacy_rt_hubs if h.strip()}
+    expected_currency = profile.currency.upper()
+    covered = {
+        (code.strip().upper(), t.departure_date, t.return_date)
+        for t in planned
+        for code in t.destinations
+    }
     outbound: dict[tuple[str, date], float] = {}
     inbound: dict[tuple[str, date], float] = {}
     for q in quotes:
         if (
-            len(q.legs) != 1
+            not q.legs
+            or (len(q.legs) - 1) > profile.max_stops
             or q.direction == "round_trip"
-            or q.currency != profile.currency
+            or q.currency.upper() != expected_currency
+            or not isfinite(q.price)
             or q.price <= 0
         ):
             continue
-        leg = q.legs[0]
-        code = leg.destination if q.direction == "outbound" else leg.origin
-        if code not in profile.legacy_rt_hubs:
+        code = (
+            q.legs[-1].destination if q.direction == "outbound" else q.legs[0].origin
+        ).strip().upper()
+        if code not in hubs:
             continue
         index = outbound if q.direction == "outbound" else inbound
-        key = (code, leg.departure_local.date())
+        key = (code, q.legs[0].departure_local.date())
         index[key] = min(q.price, index.get(key, q.price))
     best: dict[tuple[str, int, int], tuple[float, date, date]] = {}
     for (code, day), price in outbound.items():
@@ -487,7 +497,7 @@ def weekday_hub_checks(
             currency=profile.currency,
             adults=profile.adults,
             cabin=profile.cabin,
-            max_stops=0,
+            max_stops=profile.max_stops,
             outbound_window_start=datetime.combine(day, dt_time.min),
             outbound_window_end=datetime.combine(day, dt_time(23, 59, 59)),
             return_window_start=datetime.combine(back, dt_time.min),

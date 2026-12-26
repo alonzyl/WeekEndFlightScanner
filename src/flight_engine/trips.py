@@ -93,26 +93,62 @@ def _return_tolerance_used(
     return max(dep_tol, arr_tol)
 
 
+def _window_deviations(
+    out_dep: datetime,
+    ret_dep: datetime,
+    ret_arr: datetime,
+    win: PatternWindow,
+) -> tuple[str, ...]:
+    """Return human-readable schedule deviations when a candidate relies on tolerance."""
+    if win.unrestricted:
+        return ()
+    pat = win.pattern
+    deviations: list[str] = []
+    after_m = clock_to_minutes(pat.outbound_after)
+    before_m = clock_to_minutes(pat.outbound_before)
+    win_start = datetime.combine(win.outbound_date, time(after_m // 60, after_m % 60))
+    win_end = datetime.combine(win.outbound_date, time(before_m // 60, before_m % 60))
+    if not (win_start <= out_dep <= win_end):
+        deviations.append(
+            f"Outside {pat.outbound_day} outbound {pat.outbound_after}-{pat.outbound_before}"
+        )
+    ret_after_m = clock_to_minutes(pat.return_depart_after)
+    ret_dep_min_dt = datetime.combine(win.return_date, time(ret_after_m // 60, ret_after_m % 60))
+    if ret_dep < ret_dep_min_dt:
+        deviations.append(f"Return before {pat.return_depart_after}")
+    arr_before_m = clock_to_minutes(pat.return_arrive_before_next_day)
+    ret_arr_max_dt = datetime.combine(
+        win.return_date + timedelta(days=1), time(arr_before_m // 60, arr_before_m % 60)
+    )
+    if ret_arr > ret_arr_max_dt:
+        deviations.append(f"Landing after {pat.return_arrive_before_next_day}")
+    return tuple(deviations)
+
+
 def _baggage_adjustment(
     profile: ProfileConfig,
     baggage_rules: BaggageRulesConfig,
     out_leg: FlightLeg,
     ret_leg: FlightLeg,
-) -> tuple[float, str]:
-    """Compute any required baggage fee adjustment and human-readable baggage note."""
+) -> tuple[float, str, bool]:
+    """Compute any required baggage fee adjustment, note, and verified-inclusion flag."""
     r_out = baggage_rules.for_carrier(out_leg.carrier)
     r_ret = baggage_rules.for_carrier(ret_leg.carrier)
     if profile.baggage == "personal_item":
         if r_out.personal_item_included and r_ret.personal_item_included:
-            return 0.0, "Personal item included"
-        return 0.0, "Check airline personal-item policy"
+            return 0.0, "Personal item included", True
+        return 0.0, "Check airline personal-item policy", False
 
     fee = r_out.cabin_trolley_fee_usd + r_ret.cabin_trolley_fee_usd
     if fee <= 0:
-        return 0.0, "Cabin trolley included"
+        return 0.0, "Cabin trolley included", True
     if profile.currency.upper() != "USD":
-        return 0.0, f"Est. +USD {fee:.0f} cabin trolley fee (not added to {profile.currency} total)"
-    return fee, f"Includes est. +USD {fee:.0f} cabin trolley fee"
+        return (
+            0.0,
+            f"Est. +USD {fee:.0f} cabin trolley fee (not added to {profile.currency} total)",
+            True,
+        )
+    return fee, f"Includes est. +USD {fee:.0f} cabin trolley fee", True
 
 
 def _typical_savings_pct(out_q: Quote, ret_q: Quote, base_total: float) -> float | None:
@@ -149,6 +185,8 @@ class _CandidateRecord:
     outbound_booking_url: str
     return_booking_url: str
     round_trip_booking_url: str = ""
+    baggage_included: bool = True
+    deviations: tuple[str, ...] = ()
 
 
 def _build_round_trip_url(out_q: Quote, ret_q: Quote, profile: ProfileConfig) -> str:
@@ -229,8 +267,8 @@ def build_trip_deals_and_offers(
     for q in quotes:
         if discovery and (
             not isfinite(q.price)
-            or len(q.legs) != 1
-            or (q.direction == "round_trip" and len(q.return_legs) != 1)
+            or (len(q.legs) - 1) > profile.max_stops
+            or (q.direction == "round_trip" and (len(q.return_legs) - 1) > profile.max_stops)
         ):
             continue
         if q.currency.upper() != profile.currency.upper() or not q.legs or q.price <= 0:
@@ -333,7 +371,7 @@ def build_trip_deals_and_offers(
                     if usable_hours <= 0:
                         continue
 
-                    bag_fee, bag_note = _baggage_adjustment(
+                    bag_fee, bag_note, bag_ok = _baggage_adjustment(
                         profile, baggage_rules, out_first, ret_first
                     )
                     base_total = out_q.price + ret_q.price
@@ -396,6 +434,17 @@ def build_trip_deals_and_offers(
                             outbound_booking_url=out_q.booking_url,
                             return_booking_url=ret_q.booking_url,
                             round_trip_booking_url=round_trip_url,
+                            baggage_included=bag_ok,
+                            deviations=(
+                                _window_deviations(
+                                    out_first.departure_local,
+                                    ret_first.departure_local,
+                                    ret_last.arrival_local,
+                                    win,
+                                )
+                                if tol_used
+                                else ()
+                            ),
                         )
                     )
 
@@ -428,7 +477,9 @@ def build_trip_deals_and_offers(
         if usable_hours <= 0:
             continue
 
-        bag_fee, bag_note = _baggage_adjustment(profile, baggage_rules, out_first, ret_first)
+        bag_fee, bag_note, bag_ok = _baggage_adjustment(
+            profile, baggage_rules, out_first, ret_first
+        )
         base_total = rt_q.price
         total_price = round(base_total + bag_fee, 2)
         if not discovery and total_price > profile.max_budget:
@@ -553,6 +604,17 @@ def build_trip_deals_and_offers(
                     outbound_booking_url=out_url,
                     return_booking_url=ret_url,
                     round_trip_booking_url=rt_url,
+                    baggage_included=bag_ok,
+                    deviations=(
+                        _window_deviations(
+                            out_first.departure_local,
+                            ret_first.departure_local,
+                            ret_last.arrival_local,
+                            win,
+                        )
+                        if tol_used
+                        else ()
+                    ),
                 )
             )
 
@@ -706,50 +768,31 @@ def _rank_global(
         d = rec.deal
         out, back = d.outbound, d.inbound
         info = scan.compare(
-            out.destination, back.origin, out.departure_local, back.departure_local, d.total_price
+            rec.destination_airport,
+            back.origin,
+            out.departure_local,
+            back.departure_local,
+            d.total_price,
         )
-        info.update(work_impact(out.departure_local, back.arrival_local))
-        deviations = []
+        info.update(work_impact(out.departure_local, rec.return_arrival))
         pat = patterns.get(d.pattern_name)
-        if pat and d.tolerance_minutes_used:
-            if not (
-                out.departure_local.weekday() == pat.outbound_weekday
-                and pat.outbound_after
-                <= out.departure_local.strftime("%H:%M")
-                <= pat.outbound_before
-            ):
-                deviations.append(
-                    f"Outside {pat.outbound_day} outbound {pat.outbound_after}-"
-                    f"{pat.outbound_before}"
-                )
-            if (
-                back.departure_local.weekday() == pat.return_weekday
-                and back.departure_local.strftime("%H:%M") < pat.return_depart_after
-            ):
-                deviations.append(f"Return before {pat.return_depart_after}")
-            if (
-                back.arrival_local.weekday() != pat.return_weekday
-                and back.arrival_local.strftime("%H:%M") > pat.return_arrive_before_next_day
-            ):
-                deviations.append(f"Landing after {pat.return_arrive_before_next_day}")
+        deviations = list(rec.deviations) if pat and d.tolerance_minutes_used else []
         match = "history_only"
-        if (
-            pat
-            and d.total_price < p.preferred_budget
-            and info["vacation_days"] <= 1
-            and not info["late_for_work"]
-        ):
+        if pat and d.total_price <= p.preferred_budget and info["vacation_days"] <= 1:
             match = "flexible" if d.tolerance_minutes_used else "exact"
         elif info["exceptional_reason"]:
             match = "exceptional"
         info.update(match=match, deviations=deviations)
-        value = p.price_weight * max(0, 1 - d.total_price / p.max_budget) + p.time_weight * min(
+        budget_cap = (
+            max(p.max_budget, p.exceptional_budget) if match == "exceptional" else p.max_budget
+        )
+        value = p.price_weight * max(0, 1 - d.total_price / budget_cap) + p.time_weight * min(
             d.usable_hours / 72, 1
         )
         score = value + (info["discount_pct"] or 0) / 100 - 0.05 * info["vacation_days"]
         d = replace(d, insights=info, score=round(score, 4))
         offers.append(_to_full_offer(replace(rec, deal=d)))
-        if match in pools and not d.baggage_note.startswith("Check"):
+        if match in pools and rec.baggage_included:
             pools[match].append((d, rec.weekend_key))
 
     selected = []

@@ -18,7 +18,7 @@ from flight_engine.models import DailyRunReport, FullOffer, RunStore
 
 logger = logging.getLogger(__name__)
 
-_HISTORY_FILE_RE = re.compile(r"^(?:full-)?(\d{4}-\d{2}-\d{2})\.json$")
+_HISTORY_FILE_RE = re.compile(r"^(?:full-|minima-)?(\d{4}-\d{2}-\d{2})\.json$")
 
 
 class HistoryIntegrityError(RuntimeError):
@@ -37,13 +37,16 @@ def _json_default(obj: Any) -> Any:
     raise TypeError(f"Not JSON serializable: {type(obj).__name__}")
 
 
-def _atomic_write_json(path: Path, payload: object) -> None:
+def _atomic_write_json(path: Path, payload: object, *, compact: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False, default=_json_default),
-        encoding="utf-8",
-    )
+    if compact:
+        serialized = json.dumps(
+            payload, separators=(",", ":"), ensure_ascii=False, default=_json_default
+        )
+    else:
+        serialized = json.dumps(payload, indent=2, ensure_ascii=False, default=_json_default)
+    tmp.write_text(serialized, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -119,7 +122,14 @@ class NullRunStore:
         daily_minima: dict[str, float] | None = None,
         discovered_airport_dates: dict[str, date] | None = None,
     ) -> None:
-        del report, dead_weekday_dates, full_offers, discovered_airport_dates
+        del (
+            report,
+            dead_weekday_dates,
+            full_offers,
+            comparison_scope,
+            daily_minima,
+            discovered_airport_dates,
+        )
 
 
 class JsonRunStore:
@@ -213,13 +223,18 @@ class JsonRunStore:
         now_day = self._today or date.today()
         history_path = self._history_dir / f"{report.run_date.isoformat()}.json"
         full_path = self._history_dir / f"full-{report.run_date.isoformat()}.json"
+        minima_path = self._history_dir / f"minima-{report.run_date.isoformat()}.json"
 
         latest_existing = _latest_history_date(self._history_dir)
         is_earlier_day = report.run_date < now_day or (
             latest_existing is not None and report.run_date < latest_existing
         )
         if is_earlier_day:
-            targets = [history_path] + ([full_path] if full_offers is not None else [])
+            targets = (
+                [history_path]
+                + ([full_path] if full_offers is not None else [])
+                + ([minima_path] if daily_minima is not None else [])
+            )
             for target in targets:
                 if target.exists():
                     raise HistoryIntegrityError(
@@ -254,11 +269,18 @@ class JsonRunStore:
                 "origin": report.origin,
                 "currency": report.currency,
                 "comparison_scope": comparison_scope,
-                "daily_minima": daily_minima,
                 "offer_count": len(full_offers),
                 "offers": [asdict(offer) for offer in full_offers],
             }
             _atomic_write_json(full_path, full_payload)
+
+        if daily_minima is not None:
+            minima_payload = {
+                "run_date": report.run_date.isoformat(),
+                "comparison_scope": comparison_scope,
+                "daily_minima": daily_minima,
+            }
+            _atomic_write_json(minima_path, minima_payload, compact=True)
 
         _verify_earlier_history_intact(earlier_snapshot)
 
